@@ -131,7 +131,7 @@ python3 -m http.server 4173
 ### الحالة الأولى: البيئة آمنة CLEAR
 
 - في Node A اترك المسافة `160 cm`، وPIR غير نشط، وزر Emergency غير مضغوط.
-- في Node B حرّك Potentiometer إلى قيمة Grip أعلى من `35%` (يفضل نحو `70%`) واترك Landing Unsafe غير مضغوط.
+- في Node B اترك Potentiometer كما هو في البداية، ثم تحقق من `grip_pct` في Serial Monitor. قيمة الرسم الافتراضية `760/1000` (حوالي `76%`)؛ لا تحركه إلا إذا كانت القراءة أقل من `35%`. اترك Landing Unsafe غير مضغوط.
 - راقب Gateway؛ المتوقع أن تكون المنطقتان `CLEAR` والقرار العام `CLEAR`.
 - اشرح أن الحساسات ترسل Telemetry كل ثانية تقريبًا، والـGateway يصدر حالة المنطقة.
 
