@@ -26,7 +26,7 @@ jobs:
     steps:
       - name: Configure SHA-256 Git object format
         run: |
-          printf '%s\\n' '[init]' '  defaultObjectFormat = sha256' > "$GIT_CONFIG_GLOBAL"
+          printf '%s\n' '[init]' '  defaultObjectFormat = sha256' > "$GIT_CONFIG_GLOBAL"
 
       - name: Check out repository
         uses: actions/checkout@v4
