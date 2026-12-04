@@ -59,7 +59,9 @@ install_linux_packages() {
 if [[ "$DETECTED" == "linux" ]]; then
   if ! command -v python3 >/dev/null 2>&1 || ! python3 -c 'import sys; raise SystemExit(sys.version_info < (3,10))'; then install_linux_packages python3 curl ca-certificates; fi
   if ! command -v curl >/dev/null 2>&1; then install_linux_packages curl ca-certificates; fi
-  PYTHON="$(command -v python3)"
+  if command -v python3 >/dev/null 2>&1; then PYTHON="$(command -v python3)"
+  elif command -v python >/dev/null 2>&1; then PYTHON="$(command -v python)"
+  else echo "Python 3 was not found after package installation." >&2; exit 1; fi
 else
   command -v curl >/dev/null 2>&1 || { echo "curl is required on macOS." >&2; exit 1; }
   if ! command -v python3 >/dev/null 2>&1 || ! python3 -c 'import sys; raise SystemExit(sys.version_info < (3,10))'; then
@@ -74,7 +76,9 @@ else
     brew install python
     export PATH="$(brew --prefix)/bin:$(brew --prefix)/sbin:$PATH"
   fi
-  PYTHON="$(command -v python3)"
+  if command -v python3 >/dev/null 2>&1; then PYTHON="$(command -v python3)"
+  elif command -v python >/dev/null 2>&1; then PYTHON="$(command -v python)"
+  else echo "Python 3 was not found after package installation." >&2; exit 1; fi
 fi
 
 "$PYTHON" -c 'import sys; raise SystemExit(sys.version_info < (3,10))' || { echo "Python 3.10+ is required." >&2; exit 1; }
