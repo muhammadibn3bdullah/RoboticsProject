@@ -30,7 +30,8 @@ function Find-Python {
     if (Get-Command python -ErrorAction SilentlyContinue) { $candidates += @{ Command = 'python'; Prefix = @() } }
     foreach ($candidate in $candidates) {
         try {
-            $versionText = & $candidate.Command @($candidate.Prefix) -c 'import sys; print("%d.%d" % sys.version_info[:2])' 2>$null
+            $probeArgs = @($candidate.Prefix) + @('-c', 'import sys; print("%d.%d" % sys.version_info[:2])')
+            $versionText = & $candidate.Command @probeArgs 2>$null
             if ($LASTEXITCODE -eq 0) {
                 $parts = $versionText.Trim().Split('.')
                 if ([int]$parts[0] -gt 3 -or ([int]$parts[0] -eq 3 -and [int]$parts[1] -ge 10)) { return $candidate }
@@ -48,6 +49,7 @@ if (-not $Python) {
     }
     Write-Host 'Installing Python 3.13 for the local web server...'
     winget install --id Python.Python.3.13 --exact --scope user --accept-package-agreements --accept-source-agreements
+    if ($LASTEXITCODE -ne 0) { throw 'winget could not install Python. Install Python 3.10+ manually and rerun.' }
     $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User')
     $Python = Find-Python
 }
@@ -68,7 +70,7 @@ try {
     $Extract = Join-Path $Temp 'extract'
     $Url = "https://codeload.github.com/$Repo/zip/refs/heads/$Branch"
     Write-Host 'Downloading Pathfinder from GitHub...'
-    Invoke-WebRequest -Uri $Url -OutFile $Archive
+    Invoke-WebRequest -UseBasicParsing -Uri $Url -OutFile $Archive
     Expand-Archive -LiteralPath $Archive -DestinationPath $Extract -Force
     $Source = Get-ChildItem -LiteralPath $Extract -Directory | Select-Object -First 1
     if (-not $Source -or -not (Test-Path (Join-Path $Source.FullName 'index.html'))) {
@@ -129,7 +131,10 @@ try {
     Write-Host 'Press Ctrl+C in this PowerShell window to stop the local server.'
     if (-not $NoOpen) { Start-Process $Url }
     Push-Location $Destination
-    try { & $Python.Command @($Python.Prefix) -m http.server $Port --bind 127.0.0.1 }
+    try {
+        $serverArgs = @($Python.Prefix) + @('-m', 'http.server', [string]$Port, '--bind', '127.0.0.1')
+        & $Python.Command @serverArgs
+    }
     finally { Pop-Location }
 } finally {
     Remove-Item -LiteralPath $Temp -Recurse -Force -ErrorAction SilentlyContinue
