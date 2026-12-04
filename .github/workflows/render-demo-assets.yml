@@ -1,0 +1,57 @@
+name: Render README demo assets
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/render-demo-assets.yml"
+      - "scripts/render_roboroute_demo.py"
+      - "scripts/demo_routes.json"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: render-readme-demo
+  cancel-in-progress: false
+
+jobs:
+  render:
+    name: Render high-quality MP4 and GIF
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install FFmpeg and fonts
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg fonts-dejavu-core
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install renderer dependencies
+        run: python -m pip install --upgrade Pillow numpy
+
+      - name: Render MP4, README GIF and poster
+        run: python scripts/render_roboroute_demo.py
+
+      - name: Commit refreshed media assets
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add assets/pathfinder-roboroute-demo.mp4 assets/pathfinder-roboroute-hero.gif assets/pathfinder-roboroute-poster.png
+          if git diff --cached --quiet; then
+            echo "Demo assets are already up to date."
+          else
+            git commit -m "chore: refresh high-quality README demo media"
+            git push origin HEAD:main
+          fi
