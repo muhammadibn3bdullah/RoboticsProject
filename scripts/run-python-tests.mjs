@@ -18,7 +18,7 @@ function detectPython() {
   for (const candidate of candidates) {
     const result = spawnSync(candidate.command, [...candidate.prefix, '--version'], { encoding: 'utf8', windowsHide: true })
     if (result.error || result.status !== 0) continue
-    const version = (result.stdout + ' ' + result.stderr).match(/Python\\s+(\\d+)\\.(\\d+)/i)
+    const version = (result.stdout + ' ' + result.stderr).match(/Python\s+(\d+)\.(\d+)/i)
     if (!version) continue
     const major = Number(version[1])
     const minor = Number(version[2])
