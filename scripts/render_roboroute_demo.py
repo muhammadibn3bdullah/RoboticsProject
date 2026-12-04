@@ -12,16 +12,17 @@ import math
 import os
 import shutil
 import subprocess
+import tempfile
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
 ASSET = ROOT / "assets"
-FRAMES = Path("/mnt/data/demo_frames")
-DATA_FILE = Path("/tmp/pathfinder-video-data.json")
+FRAMES = Path(tempfile.gettempdir()) / "pathfinder-roboroute-render-frames"
+DATA_FILE = ROOT / "scripts" / "demo_routes.json"
 W, H = 1280, 720
-FPS = 12
+FPS = 24
 DURATION = 13.2
 TOTAL = int(FPS * DURATION)
 
@@ -435,15 +436,13 @@ def main():
         t=i/FPS
         frame=draw_frame(t)
         frame.save(FRAMES / f"frame-{i:04d}.png", compress_level=1)
-        if i in (0, 40, 120, 165, 215, TOTAL-1):
-            frame.save(f"/mnt/data/pathfinder_demo_frame_{i:03d}.png")
     mp4=ASSET/"pathfinder-roboroute-demo.mp4"
-    subprocess.run(["ffmpeg","-y","-framerate",str(FPS),"-i",str(FRAMES/"frame-%04d.png"),"-vf","scale=960:-1:flags=lanczos","-c:v","libx264","-preset","slow","-crf","30","-pix_fmt","yuv420p","-movflags","+faststart",str(mp4)],check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+    subprocess.run(["ffmpeg","-y","-framerate",str(FPS),"-i",str(FRAMES/"frame-%04d.png"),"-c:v","libx264","-preset","slow","-crf","18","-profile:v","high","-level","4.1","-pix_fmt","yuv420p","-movflags","+faststart",str(mp4)],check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
     # Lightweight looping preview for README; clicking it opens the full MP4.
     gif=ASSET/"pathfinder-roboroute-hero.gif"
-    subprocess.run(["ffmpeg","-y","-i",str(mp4),"-vf","fps=4,scale=360:-1:flags=lanczos,split[s0][s1];[s0]palettegen=max_colors=16[p];[s1][p]paletteuse=dither=none","-loop","0",str(gif)],check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+    subprocess.run(["ffmpeg","-y","-i",str(mp4),"-vf","fps=12,scale=960:-2:flags=lanczos,split[s0][s1];[s0]palettegen=max_colors=128:stats_mode=diff[p];[s1][p]paletteuse=dither=bayer:bayer_scale=4","-loop","0",str(gif)],check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
     # Poster frame.
-    shutil.copyfile(f"/mnt/data/pathfinder_demo_frame_{TOTAL-1:03d}.png", ASSET/"pathfinder-roboroute-poster.png")
+    shutil.copyfile(FRAMES / f"frame-{TOTAL-1:04d}.png", ASSET/"pathfinder-roboroute-poster.png")
     print(f"MP4: {mp4} ({mp4.stat().st_size:,} bytes)")
     print(f"GIF: {gif} ({gif.stat().st_size:,} bytes)")
 
