@@ -118,9 +118,9 @@ Choose the edition in the installer: **Pathfinder only** for the local browser w
 
 | OS | Installer | Example |
 |---|---|---|
-| Linux | [`install-linux.sh`](install-linux.sh) | `./install-linux.sh --mode full-iot` |
+| Linux | [`install-linux.sh`](install-linux.sh) | `bash install-linux.sh --mode full-iot` |
 | Windows | [`install-windows.ps1`](install-windows.ps1) | `./install-windows.ps1 -Mode full-iot` |
-| macOS | [`install-macos.sh`](install-macos.sh) | `./install-macos.sh --mode full-iot` |
+| macOS | [`install-macos.sh`](install-macos.sh) | `bash install-macos.sh --mode full-iot` |
 
 See [Cross-platform installation](docs/INSTALLATION.md) for prerequisites, one-command downloads, edition differences, and troubleshooting. The installer needs Python 3.10+ and opens the app on localhost. Node.js 20+ is optional for tests. Wokwi cloud projects and large ROS 2 / Gazebo / PX4 runtimes are not provisioned automatically.
 
