@@ -11,7 +11,7 @@
 
 **A browser-based robotics workbench for 2D ground navigation, 3D multirotor route planning, synthetic perception, and simulated trajectory following.**
 
-[Start here (Arabic)](docs/START_HERE_AR.md) · [Run locally](#run-locally) · [Vehicle models](#vehicle-models) · [Planning and optimization](#planning-and-trajectory-optimization) · [Arabic project brief](docs/PROJECT_BRIEF_AR.md)
+[Start here (Arabic)](docs/START_HERE_AR.md) · [Wokwi demo runbook (Arabic)](docs/WOKWI_DEMO_RUNBOOK_AR.md) · [Custom IoT proposal (PDF)](docs/RoboRoute_Sentinel_Custom_IoT_Proposal_AR.pdf) · [Run locally](#run-locally) · [Vehicle models](#vehicle-models)
 
 </div>
 
@@ -117,6 +117,8 @@ Use the **IoT & simulation bridge** panel to connect Pathfinder to the RoboRoute
 The mission contract uses a local ENU frame and metres. The ROS Nav2 map origin and PX4 local NED origin must be calibrated to the same physical/simulated reference; the default zero offsets are demonstration settings, not georeferencing. The ROS 2 costmap plugin has not been compiled here and the PX4 bridge has not been run against SITL. A browser-only route plan is not sufficient to command a real robot or aircraft.
 
 ## Integration setup
+
+For the custom CS412 IoT alternative, read the [Arabic Wokwi demo runbook](docs/WOKWI_DEMO_RUNBOOK_AR.md) before creating the three separate ESP32 projects. The submission-ready [two-page project proposal (PDF)](docs/RoboRoute_Sentinel_Custom_IoT_Proposal_AR.pdf) and editable [DOCX source](docs/RoboRoute_Sentinel_Custom_IoT_Proposal_AR.docx) are included in `docs/`.
 
 See:
 

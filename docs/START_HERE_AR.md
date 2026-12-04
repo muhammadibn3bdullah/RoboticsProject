@@ -37,9 +37,11 @@ npm run test:all
 
 ## 3) تشغيل RoboRoute Sentinel على Wokwi
 
+للعرض العملي المفصل، استخدم [دليل Wokwi Demo خطوة بخطوة](WOKWI_DEMO_RUNBOOK_AR.md). وللتقديم كمقترح CS412، استخدم [التقرير العربي PDF](RoboRoute_Sentinel_Custom_IoT_Proposal_AR.pdf) أو عدّل نسخة [DOCX](RoboRoute_Sentinel_Custom_IoT_Proposal_AR.docx).
+
 لا توجد حاجة إلى ESP32 حقيقي. كل عقدة هي مشروع Wokwi مستقل يحاكي لوحة ESP32.
 
-أنشئ ثلاثة مشاريع عامة منفصلة على Wokwi، واختر ESP32 مع MicroPython في كل مشروع. من مجلد المشروع المقابل في المستودع، انسخ الملفات الثلاثة إلى محرر Wokwi:
+أنشئ ثلاثة مشاريع عامة منفصلة من [قالب ESP32 MicroPython على Wokwi](https://wokwi.com/projects/new/micropython-esp32). من مجلد المشروع المقابل انسخ `main.py` و`diagram.json` إلى محرر Wokwi. مشروع الـGateway يحتاج أيضًا `risk_engine.py`:
 
 | مشروع Wokwi | مجلد المصدر | الوظيفة |
 |---|---|---|
@@ -47,14 +49,14 @@ npm run test:all
 | Node B — Surface & Landing Safety | `integrations/iot_roboroute_sentinel/node_surface/` | Potentiometer لمحاكاة تماسك السطح + مفتاح منطقة هبوط غير آمنة |
 | Gateway — Risk Decision Engine | `integrations/iot_roboroute_sentinel/gateway/` | ESP32 مستقل يستقبل قراءات العقدتين، يتحقق منها، يحسب الخطر، ويرسل أوامر المشغلات وخريطة المخاطر |
 
-الملفات التي تنسخها لكل مشروع هي `main.py` و`diagram.json` و`libraries.txt`. إذا لم تكن مكتبة `umqtt.simple` موجودة في صورة MicroPython، افتح الـREPL في Wokwi وأثبتها مرة واحدة باستخدام:
+مكتبة `umqtt.simple` مطلوبة للاتصال بـMQTT. في **كل مشروع من الثلاثة**: شغّل المحاكاة، افتح Serial Terminal، اضغط `Ctrl+C` للدخول إلى MicroPython REPL، ثم نفّذ:
 
 ```python
 import mip
 mip.install("umqtt.simple")
 ```
 
-بعد ذلك أعد تشغيل المحاكاة. ملف `main.py` هو نقطة بدء برنامج MicroPython.
+بعد التثبيت اضغط `Ctrl+D` لإعادة تشغيل اللوحة. سيبدأ Wokwi ملف `main.py` تلقائيًا. يوضح دليل Wokwi الرسمي أن ESP32 يحاكي Wi-Fi وأن `Wokwi-GUEST` يسمح باتصال إنترنت صادر إلى وسيط MQTT. [ESP32 Wi-Fi guide](https://docs.wokwi.com/guides/esp32-wifi).
 
 ### إعداد MQTT
 
@@ -63,17 +65,23 @@ mip.install("umqtt.simple")
 - WebSocket للمتصفح: `wss://broker.emqx.io:8084/mqtt`
 - Wi-Fi داخل Wokwi: `Wokwi-GUEST` وكلمة مرور فارغة.
 
-**غيّر بادئة MQTT الافتراضية قبل العرض**. ابحث عن `TOPIC_PREFIX` في ملفات `main.py` الثلاثة واستبدل `cs412/roboroute_sentinel/team_demo_7f31` ببادئة فريدة لفريقك. استخدم البادئة نفسها في لوحة IoT داخل Pathfinder. لا تستخدم بادئة فريق آخر.
+**غيّر إعدادات MQTT الافتراضية قبل العرض**:
+- غيّر `TOPIC_PREFIX` في ملفات `main.py` الثلاثة، واستخدم القيمة نفسها في لوحة IoT داخل Pathfinder.
+- غيّر `CLIENT_ID` في الملفات الثلاثة إلى معرف فريد لكل لوحة، مثل `rrs-team42-zone-a` و`rrs-team42-zone-b` و`rrs-team42-gateway`.
+- لا تستخدم بادئة أو Client ID لفريق آخر؛ لأن Client ID المكرر قد يفصل جهازًا متصلًا بالفعل.
 
 ### ترتيب التشغيل والعرض
 
-1. افتح مشاريع Node A وNode B وGateway في ثلاث علامات تبويب، واضغط Start في كل واحدة.
-2. راقب Serial Monitor: يجب أن ترى Node A وNode B يرسلان Telemetry، والـGateway يستقبلها ويعلن قراراته.
-3. حرّك مسافة HC-SR04 أو شغّل PIR أو زر الطوارئ في Node A.
-4. غيّر Potentiometer أو مفتاح الهبوط غير الآمن في Node B.
-5. راقب LEDs والـBuzzer في Gateway، ورسائل `CLEAR` و`CAUTION` و`BLOCKED` و`UNKNOWN`.
-6. افتح Pathfinder، وصّل MQTT باستخدام WebSocket URL والبادئة نفسها، ثم استخدم `APPLY RISK MAP & RE-PLAN`.
-7. أرسل `CAUTIOUS` أو `PAUSE` من أوامر المتصفح. أوقف إحدى العقد لأكثر من خمس ثوانٍ لمشاهدة حالة `UNKNOWN` وسياسة الإيقاف الآمن.
+1. افتح المشاريع الثلاثة في ثلاث علامات تبويب. ابدأ Gateway أولًا، ثم Node A، ثم Node B.
+2. في كل Serial Monitor تأكد من ظهور Wi-Fi/MQTT connected. في Gateway ستظهر `RoboRoute Gateway online` ثم رسائل telemetry و`DECISION`.
+3. افتح Pathfinder محليًا. في لوحة `IoT & simulation bridge` اترك عنوان WSS كما هو، واكتب بادئة الفريق نفسها، ثم اضغط `CONNECT MQTT`. انتظر `CONNECTED`.
+4. اعرض حالة CLEAR أولًا: اترك المسافة 160 cm، وPIR غير نشط، وزر الطوارئ غير مضغوط، وقيمة Grip أعلى من 35%، ومفتاح الهبوط آمنًا.
+5. في Node A غيّر مسافة HC-SR04 إلى نحو 120 cm. سيظهر CAUTION؛ اضغط `APPLY RISK MAP & RE-PLAN` واشرح أن المنطقة لا تزال قابلة للمرور لكن بتكلفة أعلى.
+6. غيّر المسافة إلى 30 cm أو فعّل PIR. سيظهر BLOCKED، ويعمل ضوء التحذير والجرس. أعد التخطيط واعرض المسار البديل أو عدم وجود مسار إذا أغلقت المنطقة.
+7. في Node B خفّض Grip إلى أقل من 35% ثم أقل من 12%، وجرّب مفتاح `LANDING UNSAFE`. وضّح فرق تأثير الأرض الزلقة على الروبوت ومنع الهبوط على الدرون.
+8. اختر `QUADROTOR DRONE` ثم أعد التخطيط؛ يمكنه عبور بعض نطاقات الخطر المنخفضة إذا كان ارتفاع الرحلة آمنًا، لكنه لا يهبط في نطاق هبوط محظور.
+9. أرسل من مربع Browser → Gateway command الأمر `{"command":"set_mode","value":"CAUTIOUS"}` ثم `{"command":"set_mode","value":"PAUSE"}`.
+10. أوقف إحدى العقد لأكثر من خمس ثوانٍ؛ ستتحول إلى UNKNOWN ويطبق النظام سياسة fail-closed. أعد تشغيلها لعرض قبول Session ID جديد.
 
 يجب أن تظل العقدتان والـGateway تعمل بالتوازي أثناء العرض؛ لا يوجد Gateway افتراضي داخل واجهة Pathfinder يحل محل مشروع ESP32 المستقل.
 

@@ -8,22 +8,29 @@ platform-aware navigation constraints.
 
 ## Wokwi project layout
 
-Create **three separate public Wokwi ESP32 MicroPython projects** by importing each
-folder (its `main.py`, `diagram.json` and `libraries.txt`):
+Create **three separate public Wokwi ESP32 MicroPython projects** from the official
+[ESP32 MicroPython template](https://wokwi.com/projects/new/micropython-esp32). Copy
+`main.py` and `diagram.json` into each project. The Gateway also needs `risk_engine.py`.
+Wokwi automatically starts `main.py`; additional `.py` modules in the project can be
+imported normally. `umqtt.simple` is installed once in each simulated board through the
+MicroPython REPL (steps below).
 
 1. `node_obstacle/` - Node A, ultrasonic range + PIR + emergency switch.
 2. `node_surface/` - Node B, potentiometer (simulated surface grip) + unsafe-landing switch.
 3. `gateway/` - independent ESP32 decision gateway with its own CLEAR/ALERT LEDs and buzzer.
 
-These are source projects ready to import. No Wokwi cloud links are embedded because
-Wokwi projects must be created and made public from the student's Wokwi account.
+These are source projects ready to import. The repository does not claim to contain
+pre-created Wokwi cloud projects: each project must be saved and made public from the
+student's Wokwi account, then its real share URL must be added to `WOKWI_LINKS_TO_FILL.txt`.
 
 ## Network and topic design
 
 Demo broker: `broker.emqx.io:1883` (public, unencrypted MQTT for simulation only).
 Browser MQTT: `wss://broker.emqx.io:8084/mqtt`.
-Default prefix: `cs412/roboroute_sentinel/team_demo_7f31`. Replace this with a unique
-team prefix in all four places: Node A, Node B, Gateway, and Pathfinder UI / ROS 2 launch.
+Example prefix: `cs412/roboroute_sentinel/team_demo_7f31`. Replace it with a unique
+team prefix in Node A, Node B, Gateway, and the Pathfinder UI. Also change all three
+`CLIENT_ID` values to unique values for your team (one each for zone A, zone B, and the
+Gateway); otherwise two teams using the same MQTT client ID can disconnect each other.
 
 | Topic | Publisher | Subscriber | Payload |
 |---|---|---|---|
@@ -66,9 +73,9 @@ The risk zones are demonstration coordinates on the Pathfinder 28 x 18 grid: zon
 ## Wokwi import/run notes
 
 1. In Wokwi, create a new ESP32 MicroPython project for each folder.
-2. Copy `main.py`, `diagram.json`, and `libraries.txt` into the corresponding project.
-3. Keep `Wokwi-GUEST` Wi-Fi; update the team topic prefix in `main.py` on all three projects.
-4. Start the two nodes and gateway. Check serial monitors for telemetry, accepted readings,
+2. Copy `main.py` and `diagram.json` into each node project; copy `main.py`, `diagram.json`, and `risk_engine.py` into the Gateway project. Do not add `libraries.txt` to MicroPython projects.
+3. Start each board, press Ctrl+C in Serial Terminal, run `import mip; mip.install("umqtt.simple")`, then press Ctrl+D to restart. Repeat on all three boards.
+4. Keep `Wokwi-GUEST` Wi-Fi; update the team topic prefix and unique Client ID in each `main.py`. Check serial monitors for telemetry, accepted readings,
    decisions, and actuator commands.
 5. Use the Wokwi HC-SR04 distance slider, PIR motion control and emergency button on Node A.
 6. Turn Node B's potentiometer and press LANDING UNSAFE.
