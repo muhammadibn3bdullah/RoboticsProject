@@ -21,7 +21,12 @@ jobs:
     name: Render high-quality MP4 and GIF
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    env:
+      GIT_CONFIG_GLOBAL: ${{ runner.temp }}/gitconfig
     steps:
+      - name: Configure SHA-256 Git object format
+        run: printf '[init]\\n  defaultObjectFormat = sha256\\n' > \"$GIT_CONFIG_GLOBAL\"
+
       - name: Check out repository
         uses: actions/checkout@v4
         with:
