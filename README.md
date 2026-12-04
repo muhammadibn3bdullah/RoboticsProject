@@ -3,13 +3,15 @@
 # PATHFINDER
 ### Ground Robot & Aerial Drone Navigation Lab
 
-<a href="assets/pathfinder-roboroute-demo.mp4"><img src="assets/pathfinder-roboroute-hero.gif" alt="Watch the Pathfinder and RoboRoute Sentinel project demo video" width="100%"></a>
+<a href="assets/pathfinder-roboroute-demo.mp4">
+  <img src="assets/pathfinder-roboroute-hero.gif" alt="Watch the Pathfinder and RoboRoute Sentinel demo: A* route planning, IoT hazard detection, dynamic re-planning, and ground robot / drone navigation" width="100%">
+</a>
 
 **▶ Click the animated preview to watch the full 13-second project demo (MP4).**
 
-**A robotics navigation workbench connecting 2D ground robots, 3D multirotor drones, dynamic IoT risk sensing, and simulation adapters.**
+**A browser-based robotics workbench for 2D ground navigation, 3D multirotor route planning, synthetic perception, and simulated trajectory following.**
 
-[Run locally](#run-locally) · [Vehicle models](#vehicle-models) · [Planning and optimization](#planning-and-trajectory-optimization) · [Arabic project brief](docs/PROJECT_BRIEF_AR.md)
+[Start here (Arabic)](docs/START_HERE_AR.md) · [Run locally](#run-locally) · [Vehicle models](#vehicle-models) · [Planning and optimization](#planning-and-trajectory-optimization) · [Arabic project brief](docs/PROJECT_BRIEF_AR.md)
 
 </div>
 
@@ -17,15 +19,23 @@
 
 ## Overview
 
-Pathfinder demonstrates the stages between representing a world and following a route. Select a ground robot or multirotor drone, edit a 2D occupancy / 3D voxel world, run a global planner, inspect synthetic sensor returns, optimize the path, and simulate trajectory following with open-loop, PID, or a lightweight receding-horizon controller.
+Pathfinder demonstrates the stages between representing a world and following a route. Select a ground robot or multirotor drone, inspect the environment in an interactive 3D digital-twin viewport, switch to a 2D occupancy / 3D voxel editor when precise cell editing is needed, run a global planner, inspect synthetic sensor returns, optimize the path, and simulate trajectory following with open-loop, PID, or a lightweight receding-horizon controller.
 
-The browser remains an **educational simulator**, but the repository now includes separate source adapters for ROS 2/Nav2/Gazebo and PX4 SITL. The browser itself does not command a physical vehicle. It publishes a metric local ENU mission over MQTT; a separately running bridge may then hand it to Nav2 or PX4 SITL. The adapters and their ROS-independent policy/math tests are included, but their ROS 2/Gazebo/PX4 runtime has not yet been built or launched in this environment.
+### Interactive 3D world view
+
+The default browser view is a Three.js scene with a perspective camera, orbit / zoom controls, a warehouse-like environment, physically based materials, soft shadow mapping, reflective material response, detailed procedural rover and quadrotor meshes, obstacle geometry, route tubes, expanded search states, sensor returns, and IoT risk volumes. The 2D grid remains available as a separate editing view; both views use the same planner state and map coordinates.
+
+The 3D scene is a **visual digital twin**, not a photorealistic physics engine. Vehicle motion is still driven by Pathfinder's browser simulation. The procedural vehicle meshes are educational models, not manufacturer-accurate CAD assets. For higher-fidelity robot geometry and real rigid-body dynamics, use the separate Gazebo / PX4 simulation adapters described below.
+
+Three.js `0.187.0`, OrbitControls, and RoomEnvironment load from jsDelivr as ES modules. A browser with WebGL and internet access is needed for the 3D viewport. If the CDN cannot be reached or WebGL initialization fails, Pathfinder falls back to the 2D grid planner; the A* and local planning features remain available. The official Three.js manual documents this ES-module/CDN setup and local-server requirement. [Three.js installation](https://threejs.org/manual/en/installation.html).
+
+The browser remains an **educational simulator with an interactive 3D visualization layer**, but the repository now includes separate source adapters for ROS 2/Nav2/Gazebo and PX4 SITL. The browser itself does not command a physical vehicle. It publishes a metric local ENU mission over MQTT; a separately running bridge may then hand it to Nav2 or PX4 SITL. The adapters and their ROS-independent policy/math tests are included, but their ROS 2/Gazebo/PX4 runtime has not yet been built or launched in this environment.
 
 ## Watch the project in motion
 
-<a href="assets/pathfinder-roboroute-demo.mp4"><img src="assets/pathfinder-roboroute-hero.gif" alt="Animated Pathfinder demo: A* route planning, IoT hazard detection, dynamic re-planning, and robot/drone navigation" width="100%"></a>
+<a href="assets/pathfinder-roboroute-demo.mp4"><img src="assets/pathfinder-roboroute-hero.gif" alt="Pathfinder video preview" width="100%"></a>
 
-The 13-second showcase follows a ground robot planning around known obstacles, an ESP32-based IoT scenario reporting a new blocked zone through the Gateway, Pathfinder calculating a different route, and a multirotor drone following a 3D altitude-aware route. The route geometry and search results are generated by this repository's JavaScript planners. The sequence is a scripted simulator showcase, **not** a live screen recording of Gazebo, PX4 SITL, Wokwi, or physical hardware.
+The showcase follows a ground robot planning around known obstacles, an IoT sensor event being analyzed by the RoboRoute Sentinel Gateway, Pathfinder updating its dynamic risk map and calculating a different route, and a multirotor drone following an altitude-aware 3D path. The route geometry and search results are generated by this repository’s JavaScript planners. This is a **scripted simulator showcase**, not a live screen recording of Gazebo, PX4 SITL, Wokwi, or physical hardware.
 
 [Open the full MP4 demo](assets/pathfinder-roboroute-demo.mp4).
 
@@ -176,6 +186,8 @@ RoboticsProject/
 ├── index.html
 ├── src/
 │   ├── app.js
+│   ├── scene3d.js
+│   ├── world3d-math.js
 │   ├── control.js
 │   ├── perception.js
 │   ├── pathfinding.js
@@ -186,7 +198,8 @@ RoboticsProject/
 ├── assets/
 │   └── pathfinder-3d-hero.svg
 ├── tests/
-│   └── pathfinding.test.js
+│   ├── pathfinding.test.js
+│   └── world3d-math.test.js
 ├── docs/
 │   ├── PROJECT_BRIEF_AR.md
 │   ├── SENSOR_AND_CONTROL_MODEL.md

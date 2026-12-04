@@ -1,0 +1,122 @@
+{
+  "version": 1,
+  "author": "RoboRoute Sentinel",
+  "editor": "wokwi",
+  "parts": [
+    {
+      "type": "wokwi-esp32-devkit-v1",
+      "id": "esp",
+      "top": 20,
+      "left": 20,
+      "attrs": {}
+    },
+    {
+      "type": "wokwi-led",
+      "id": "clear",
+      "top": -90,
+      "left": 300,
+      "attrs": {
+        "color": "green",
+        "label": "CLEAR"
+      }
+    },
+    {
+      "type": "wokwi-led",
+      "id": "alert",
+      "top": -15,
+      "left": 300,
+      "attrs": {
+        "color": "red",
+        "label": "BLOCKED / UNKNOWN"
+      }
+    },
+    {
+      "type": "wokwi-buzzer",
+      "id": "buzzer",
+      "top": 80,
+      "left": 300,
+      "attrs": {}
+    },
+    {
+      "type": "wokwi-resistor",
+      "id": "r1",
+      "top": -75,
+      "left": 220,
+      "attrs": {
+        "value": "220"
+      }
+    },
+    {
+      "type": "wokwi-resistor",
+      "id": "r2",
+      "top": 0,
+      "left": 220,
+      "attrs": {
+        "value": "220"
+      }
+    }
+  ],
+  "connections": [
+    [
+      "esp:TX0",
+      "$serialMonitor:RX",
+      "",
+      []
+    ],
+    [
+      "esp:RX0",
+      "$serialMonitor:TX",
+      "",
+      []
+    ],
+    [
+      "esp:D25",
+      "r1:1",
+      "green",
+      []
+    ],
+    [
+      "r1:2",
+      "clear:A",
+      "green",
+      []
+    ],
+    [
+      "clear:C",
+      "esp:GND.1",
+      "black",
+      []
+    ],
+    [
+      "esp:D26",
+      "r2:1",
+      "red",
+      []
+    ],
+    [
+      "r2:2",
+      "alert:A",
+      "red",
+      []
+    ],
+    [
+      "alert:C",
+      "esp:GND.1",
+      "black",
+      []
+    ],
+    [
+      "buzzer:1",
+      "esp:D27",
+      "purple",
+      []
+    ],
+    [
+      "buzzer:2",
+      "esp:GND.1",
+      "black",
+      []
+    ]
+  ],
+  "dependencies": {}
+}

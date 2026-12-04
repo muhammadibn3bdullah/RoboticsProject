@@ -1,0 +1,171 @@
+{
+  "version": 1,
+  "author": "RoboRoute Sentinel",
+  "editor": "wokwi",
+  "parts": [
+    {
+      "type": "wokwi-esp32-devkit-v1",
+      "id": "esp",
+      "top": 20,
+      "left": 20,
+      "attrs": {}
+    },
+    {
+      "type": "wokwi-potentiometer",
+      "id": "grip",
+      "top": -110,
+      "left": 300,
+      "attrs": {
+        "value": "760"
+      }
+    },
+    {
+      "type": "wokwi-pushbutton",
+      "id": "unsafe",
+      "top": 55,
+      "left": 320,
+      "attrs": {
+        "color": "orange",
+        "label": "LANDING UNSAFE"
+      }
+    },
+    {
+      "type": "wokwi-led",
+      "id": "status",
+      "top": -80,
+      "left": 510,
+      "attrs": {
+        "color": "green",
+        "label": "CLEAR"
+      }
+    },
+    {
+      "type": "wokwi-led",
+      "id": "alarm",
+      "top": 0,
+      "left": 510,
+      "attrs": {
+        "color": "red",
+        "label": "ALERT"
+      }
+    },
+    {
+      "type": "wokwi-buzzer",
+      "id": "buzzer",
+      "top": 95,
+      "left": 510,
+      "attrs": {}
+    },
+    {
+      "type": "wokwi-resistor",
+      "id": "r1",
+      "top": -65,
+      "left": 430,
+      "attrs": {
+        "value": "220"
+      }
+    },
+    {
+      "type": "wokwi-resistor",
+      "id": "r2",
+      "top": 15,
+      "left": 430,
+      "attrs": {
+        "value": "220"
+      }
+    }
+  ],
+  "connections": [
+    [
+      "esp:TX0",
+      "$serialMonitor:RX",
+      "",
+      []
+    ],
+    [
+      "esp:RX0",
+      "$serialMonitor:TX",
+      "",
+      []
+    ],
+    [
+      "grip:VCC",
+      "esp:3V3",
+      "red",
+      []
+    ],
+    [
+      "grip:GND",
+      "esp:GND.1",
+      "black",
+      []
+    ],
+    [
+      "grip:SIG",
+      "esp:D34",
+      "blue",
+      []
+    ],
+    [
+      "unsafe:1.l",
+      "esp:D18",
+      "green",
+      []
+    ],
+    [
+      "unsafe:2.l",
+      "esp:GND.2",
+      "black",
+      []
+    ],
+    [
+      "esp:D25",
+      "r1:1",
+      "green",
+      []
+    ],
+    [
+      "r1:2",
+      "status:A",
+      "green",
+      []
+    ],
+    [
+      "status:C",
+      "esp:GND.1",
+      "black",
+      []
+    ],
+    [
+      "esp:D26",
+      "r2:1",
+      "red",
+      []
+    ],
+    [
+      "r2:2",
+      "alarm:A",
+      "red",
+      []
+    ],
+    [
+      "alarm:C",
+      "esp:GND.1",
+      "black",
+      []
+    ],
+    [
+      "buzzer:1",
+      "esp:D27",
+      "purple",
+      []
+    ],
+    [
+      "buzzer:2",
+      "esp:GND.1",
+      "black",
+      []
+    ]
+  ],
+  "dependencies": {}
+}

@@ -1,0 +1,18 @@
+{
+  "name": "smart-robot-path-planner",
+  "version": "1.0.0",
+  "private": false,
+  "type": "module",
+  "description": "A local browser robotics workbench with 2D/3D path planning, synthetic perception, trajectory optimization, and simulated feedback controllers.",
+  "scripts": {
+    "start": "python3 -m http.server 4173",
+    "test": "node --test",
+    "test:iot": "cd integrations/iot_roboroute_sentinel/gateway && python3 -m unittest -v test_risk_engine.py",
+    "test:ground": "cd integrations/ros2_ground/pathfinder_ground_bridge && PYTHONPATH=. python3 -m unittest discover -s test -v",
+    "test:px4": "cd integrations/px4_drone/pathfinder_px4_bridge && PYTHONPATH=. python3 -m unittest discover -s test -v",
+    "test:all": "npm test && npm run test:iot && npm run test:ground && npm run test:px4"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

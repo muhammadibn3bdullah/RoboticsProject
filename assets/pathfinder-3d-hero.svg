@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1200" height="420" viewBox="0 0 1200 420" role="img" aria-labelledby="title desc">
+  <title id="title">Pathfinder animated 3D robot navigation scene</title>
+  <desc id="desc">A glowing robot follows a mint route across an isometric grid with obstacles.</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#07111d"/><stop offset=".55" stop-color="#101e2d"/><stop offset="1" stop-color="#071018"/></linearGradient>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#193248"/><stop offset="1" stop-color="#0c1d2c"/></linearGradient>
+    <linearGradient id="route" x1="0" y1="0" x2="1" y2="0"><stop stop-color="#55d7ba"/><stop offset=".55" stop-color="#82f2d2"/><stop offset="1" stop-color="#4db9ee"/></linearGradient>
+    <radialGradient id="glow"><stop stop-color="#5de7c3" stop-opacity=".28"/><stop offset="1" stop-color="#5de7c3" stop-opacity="0"/></radialGradient>
+    <filter id="soft"><feGaussianBlur stdDeviation="8"/></filter>
+    <filter id="shadow"><feGaussianBlur stdDeviation="5"/></filter>
+    <g id="block"><path d="M0 0 28 -16 56 0 28 16Z" fill="#23394d" stroke="#587188" stroke-opacity=".65"/><path d="M0 0 28 16 28 47 0 31Z" fill="#12283a"/><path d="M28 16 56 0 56 31 28 47Z" fill="#1a3044"/><path d="M0 0 28 -16 56 0 56 31 28 47 0 31Z" fill="none" stroke="#7891a5" stroke-opacity=".35"/></g>
+  </defs>
+  <rect width="1200" height="420" rx="24" fill="url(#bg)"/>
+  <circle cx="260" cy="180" r="260" fill="url(#glow)"/>
+  <circle cx="950" cy="280" r="220" fill="url(#glow)" opacity=".55"/>
+  <g opacity=".24" fill="none" stroke="#55718a" stroke-width="1">
+    <path d="M-80 230 600 -160 1280 230 600 620Z"/>
+    <path d="M-20 265 600 -93 1220 265"/><path d="M40 300 600 -26 1160 300"/>
+    <path d="M100 335 600 41 1100 335"/><path d="M160 370 600 108 1040 370"/>
+    <path d="M220 405 600 175 980 405"/>
+    <path d="M40 0 760 420M160 0 880 420M280 0 1000 420M400 0 1120 420M520 0 1240 420"/>
+    <path d="M1160 0 440 420M1040 0 320 420M920 0 200 420M800 0 80 420M680 0 -40 420"/>
+  </g>
+  <g transform="translate(600 206)" opacity=".85">
+    <path d="M-340 42 -170 -56 0 42 -170 140Z" fill="#0a1724" fill-opacity=".7" stroke="#294359"/>
+    <path d="M-170 -56 0 -154 170 -56 0 42Z" fill="#0d1b29" fill-opacity=".5" stroke="#294359"/>
+    <path d="M0 42 170 -56 340 42 170 140Z" fill="#0b1926" fill-opacity=".6" stroke="#294359"/>
+  </g>
+  <path d="M188 230 300 165 412 230 524 165 636 230 748 165 860 230 972 165" fill="none" stroke="#4bd9b9" stroke-opacity=".18" stroke-width="24" filter="url(#soft)"/>
+  <path d="M188 230 300 165 412 230 524 165 636 230 748 165 860 230 972 165" fill="none" stroke="url(#route)" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="13 12">
+    <animate attributeName="stroke-dashoffset" from="0" to="-100" dur="5s" repeatCount="indefinite"/>
+  </path>
+  <g transform="translate(188 230)"><circle r="23" fill="#56dfbd" fill-opacity=".15"/><circle r="10" fill="#5de6c2"/><circle r="4" fill="#eafff8"/><text x="-8" y="-31" fill="#8ef4d9" font-family="monospace" font-size="13" letter-spacing="2">START</text></g>
+  <g transform="translate(972 165)"><circle r="25" fill="#ff7189" fill-opacity=".14"/><circle r="11" fill="#ff7189"/><circle r="4" fill="#fff0f3"/><text x="-4" y="-34" fill="#ff9eaf" font-family="monospace" font-size="13" letter-spacing="2">GOAL</text></g>
+  <use xlink:href="#block" transform="translate(420 120)"/>
+  <use xlink:href="#block" transform="translate(590 285)"/>
+  <use xlink:href="#block" transform="translate(760 100)"/>
+  <use xlink:href="#block" transform="translate(870 300)"/>
+  <use xlink:href="#block" transform="translate(300 300) scale(.8)"/>
+  <g transform="translate(0 0)">
+    <g>
+      <animateMotion dur="8s" repeatCount="indefinite" rotate="auto" path="M188 230 300 165 412 230 524 165 636 230 748 165 860 230 972 165"/>
+      <ellipse cx="0" cy="19" rx="27" ry="10" fill="#061018" opacity=".65" filter="url(#shadow)"/>
+      <path d="M-20 0 -9 -13 9 -13 20 0 13 16 -13 16Z" fill="#dcecf5" stroke="#70e7ca" stroke-width="2"/>
+      <path d="M-11 -4 0 -11 11 -4 0 4Z" fill="#25475a"/>
+      <circle cx="-8" cy="5" r="3" fill="#56e4c3"/><circle cx="8" cy="5" r="3" fill="#56e4c3"/>
+      <path d="M-10 17 -16 24M10 17 16 24" stroke="#8ea9b8" stroke-width="4" stroke-linecap="round"/>
+      <circle r="29" fill="none" stroke="#6de9ca" stroke-opacity=".45"><animate attributeName="r" values="24;40;24" dur="2s" repeatCount="indefinite"/><animate attributeName="stroke-opacity" values=".5;0;.5" dur="2s" repeatCount="indefinite"/></circle>
+    </g>
+  </g>
+  <g font-family="monospace" fill="#a9c1d2">
+    <text x="58" y="62" font-size="13" letter-spacing="4" opacity=".7">AUTONOMOUS NAVIGATION SYSTEM</text>
+    <text x="58" y="111" font-family="Arial, sans-serif" font-weight="700" font-size="38" fill="#eef8ff">PATHFINDER</text>
+    <text x="60" y="137" font-size="12" letter-spacing="2" fill="#70dfc2">ROBOT PATH PLANNING LAB</text>
+    <text x="1140" y="370" text-anchor="end" font-size="11" letter-spacing="2" opacity=".65">A*  /  DIJKSTRA  /  2D GRID</text>
+  </g>
+  <g fill="#a9f5e3"><circle cx="1040" cy="72" r="2"><animate attributeName="opacity" values=".2;1;.2" dur="2.2s" repeatCount="indefinite"/></circle><circle cx="1090" cy="112" r="1.5"><animate attributeName="opacity" values="1;.15;1" dur="3s" repeatCount="indefinite"/></circle><circle cx="1000" cy="330" r="2"><animate attributeName="opacity" values=".15;1;.15" dur="2.6s" repeatCount="indefinite"/></circle></g>
+</svg>

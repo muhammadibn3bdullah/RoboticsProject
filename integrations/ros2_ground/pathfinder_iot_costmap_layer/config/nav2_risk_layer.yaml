@@ -1,0 +1,15 @@
+# Merge this block into the Nav2 global_costmap configuration.
+global_costmap:
+  global_costmap:
+    ros__parameters:
+      plugins: ["static_layer", "obstacle_layer", "pathfinder_risk_layer", "inflation_layer"]
+      pathfinder_risk_layer:
+        plugin: "pathfinder_iot_costmap_layer/PathfinderRiskLayer"
+        enabled: true
+        risk_topic: "/pathfinder/iot/risk_map"
+        grid_width: 28
+        grid_height: 18
+        grid_resolution_m: 0.5
+        origin_east_m: 0.0
+        origin_north_m: 0.0
+        stale_timeout_s: 5.0

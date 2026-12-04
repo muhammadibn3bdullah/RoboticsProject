@@ -1,0 +1,11 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>pathfinder_iot_costmap_layer</name>
+  <version>0.1.0</version>
+  <description>Nav2 costmap layer for RoboRoute Sentinel dynamic IoT risk maps.</description>
+  <maintainer email="maintainers@example.invalid">Pathfinder contributors</maintainer>
+  <license>MIT</license>
+  <buildtool_depend>ament_cmake</buildtool_depend>
+  <depend>rclcpp</depend><depend>std_msgs</depend><depend>nav2_costmap_2d</depend><depend>pluginlib</depend>
+  <export><build_type>ament_cmake</build_type></export>
+</package>

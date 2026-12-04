@@ -1,0 +1,5 @@
+<library path="pathfinder_iot_costmap_layer">
+  <class name="pathfinder_iot_costmap_layer/PathfinderRiskLayer" type="pathfinder_iot_costmap_layer::PathfinderRiskLayer" base_class_type="nav2_costmap_2d::Layer">
+    <description>Maps RoboRoute Sentinel MQTT Gateway risk zones into Nav2 ground costmap cells.</description>
+  </class>
+</library>

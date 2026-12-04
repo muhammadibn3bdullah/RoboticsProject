@@ -1,0 +1,14 @@
+RoboRoute Sentinel - public Wokwi URLs (created from the three source folders)
+
+Node A - Smart Obstacle & Occupancy Beacon:
+PASTE_REAL_PUBLIC_WOKWI_LINK_HERE
+
+Node B - Surface & Landing Safety Beacon:
+PASTE_REAL_PUBLIC_WOKWI_LINK_HERE
+
+ESP32 Gateway - Risk Decision Engine:
+PASTE_REAL_PUBLIC_WOKWI_LINK_HERE
+
+These cloud projects have not been created automatically. Create each project in your
+Wokwi account, copy its source files from integrations/iot_roboroute_sentinel/<project>/,
+make it public/shareable, then replace the placeholders above.

@@ -1,0 +1,3 @@
+# ESP32 Gateway - Risk Decision Engine
+
+A separate ESP32 MicroPython project. It subscribes to both node telemetry topics and browser commands, validates node identity/schema/ranges/sequences and per-boot `session_id`, expires stale readings after five seconds, fuses two zones, applies AUTO/CAUTIOUS/PAUSE rules, drives local LEDs/buzzer, sends per-node actuator commands, and publishes a structured risk map and decision. A valid new boot session resets that node's sequence tracking; duplicate or older messages inside the same session are rejected. `PAUSE` is a global stop policy. Import `main.py`, `risk_engine.py`, `diagram.json`, `libraries.txt`, and `test_risk_engine.py` into an independent Wokwi project.

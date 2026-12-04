@@ -1,0 +1,287 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#080d16">
+  <meta name="description" content="An autonomous navigation workbench for ground robots and multirotor drones, with 2D and 3D obstacle-aware path planning.">
+  <title>Pathfinder | Ground & Aerial Navigation Workbench</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="src/styles.css">
+</head>
+<body>
+  <div class="scene-grid" aria-hidden="true"></div>
+  <div class="orb orb-one" aria-hidden="true"></div>
+  <div class="orb orb-two" aria-hidden="true"></div>
+  <div class="app-shell">
+    <header class="topbar">
+      <a class="brand" href="#top" aria-label="Pathfinder home">
+        <span class="brand-mark"><span></span><span></span><span></span><span></span></span>
+        <span>PATHFINDER<span class="brand-sub">AUTONOMOUS NAVIGATION WORKBENCH</span></span>
+      </a>
+      <div class="topbar-right">
+        <span class="live-indicator"><i></i> LOCAL SIMULATION</span>
+        <a class="github-link" href="https://github.com/muhammadibn3bdullah/RoboticsProject" target="_blank" rel="noreferrer">SOURCE <span>↗</span></a>
+      </div>
+    </header>
+
+    <main id="top">
+      <section class="intro">
+        <div class="eyebrow"><span>ROBOTICS / MOTION PLANNING</span><i></i> EXPERIMENTAL WORKSPACE</div>
+        <h1>Plan with intent.<br><span>Move with precision.</span></h1>
+        <p>Switch between a ground robot and a multirotor drone. Model obstacle geometry, compare planning strategies, and watch each vehicle choose a route that respects its motion constraints.</p>
+      </section>
+
+      <section class="workspace">
+        <div class="map-panel panel">
+          <div class="panel-head map-head">
+            <div>
+              <div class="panel-kicker">WORLD MODEL / OCCUPANCY + COST MAP</div>
+              <h2>Navigation field <span class="map-dimensions" id="mapDimensions">28 × 18 CELLS</span></h2>
+            </div>
+            <div class="map-actions">
+              <div class="view-switch" role="group" aria-label="World view">
+                <button class="view-option active" data-view="3d" aria-pressed="true">3D SCENE</button>
+                <button class="view-option" data-view="grid" aria-pressed="false">2D GRID</button>
+              </div>
+              <button class="icon-button" id="cameraResetButton" title="Reset 3D camera" aria-label="Reset 3D camera">◎</button>
+              <button class="icon-button" id="randomButton" title="Generate a random world" aria-label="Generate a random world">✳</button>
+              <button class="icon-button" id="warehouseButton" title="Load warehouse layout" aria-label="Load warehouse layout">▤</button>
+              <button class="icon-button" id="clearButton" title="Clear map" aria-label="Clear map">⌫</button>
+              <button class="icon-button" id="resetButton" title="Restore default map" aria-label="Restore default map">↺</button>
+            </div>
+          </div>
+          <div class="canvas-wrap" id="canvasWrap">
+            <div id="scene3d" class="scene3d" role="img" aria-label="Interactive three-dimensional warehouse navigation simulation"></div>
+            <canvas id="gridCanvas" aria-label="Interactive robot navigation grid" tabindex="0" hidden></canvas>
+            <div class="scene-hud" id="sceneHud"><span class="scene-hud-dot"></span><span>LIVE 3D WORLD MODEL</span><span class="scene-hud-divider"></span><span id="sceneVehicleLabel">GROUND ROBOT</span></div>
+            <div class="scene-fallback" id="sceneFallback" hidden>3D view could not load. Use the 2D grid or check your internet connection.</div>
+            <div class="canvas-overlay" id="emptyOverlay" hidden><strong>NO FEASIBLE ROUTE</strong><span>Modify the world model and plan again</span></div>
+          </div>
+          <div class="map-footer">
+            <div class="legend">
+              <span><i class="legend-dot start-dot"></i> START</span>
+              <span><i class="legend-dot goal-dot"></i> GOAL</span>
+              <span><i class="legend-dot wall-dot"></i> SOLID</span>
+              <span><i class="legend-dot rough-dot"></i> ROUGH ×2</span>
+              <span><i class="legend-dot mud-dot"></i> MUD ×4</span>
+              <span><i class="legend-line path-line"></i> PLANNED ROUTE</span>
+              <span class="sensor-legend" id="sensorLegend" hidden><i></i> SENSOR FIELD / POINT RETURNS</span>
+            </div>
+            <span class="coordinate-readout" id="coordinateReadout">X: -- &nbsp; Y: --</span>
+          </div>
+          <div class="map-hint" id="mapHint">DRAG TO ORBIT · SCROLL TO ZOOM · SWITCH TO 2D GRID TO EDIT CELLS</div>
+          <section class="drone-profile panel" id="droneProfile" hidden>
+            <div class="profile-heading"><div><div class="panel-kicker">FLIGHT ENVELOPE / X-Z PROFILE</div><h3>Altitude trajectory</h3></div><span id="profileAltitude">MAX ALTITUDE 6</span></div>
+            <canvas id="profileCanvas" aria-label="Drone altitude profile along the planned route"></canvas>
+            <div class="profile-caption"><span>START</span><span>OBSTACLE TOPS</span><span>GOAL</span></div>
+          </section>
+        </div>
+
+        <aside class="control-column">
+          <section class="panel control-panel">
+            <div class="panel-kicker">MISSION CONFIGURATION</div>
+            <h2>World & planner</h2>
+            <div class="field-label">VEHICLE PLATFORM</div>
+            <div class="vehicle-switch" role="group" aria-label="Vehicle platform">
+              <button class="vehicle-option active" data-vehicle="ground" aria-pressed="true"><span>▰</span><strong>GROUND ROBOT</strong><small>2D / differential drive</small></button>
+              <button class="vehicle-option" data-vehicle="drone" aria-pressed="false"><span>✣</span><strong>QUADROTOR DRONE</strong><small>3D / altitude-aware</small></button>
+            </div>
+            <p class="vehicle-description" id="vehicleDescription">The ground robot follows a planar route, respects its footprint clearance, and pays for sharp heading changes.</p>
+            <div class="field-label">MAP EDITOR</div>
+            <div class="mode-grid" role="group" aria-label="Map editing mode">
+              <button class="mode-button active" data-mode="wall"><span class="mode-symbol wall-symbol">▦</span> SOLID</button>
+              <button class="mode-button" data-mode="erase"><span class="mode-symbol">⌫</span> ERASE</button>
+              <button class="mode-button" data-mode="start"><span class="mode-symbol start-symbol">S</span> START</button>
+              <button class="mode-button" data-mode="goal"><span class="mode-symbol goal-symbol">G</span> GOAL</button>
+              <button class="mode-button" data-mode="rough"><span class="mode-symbol rough-symbol">≈</span> ROUGH</button>
+              <button class="mode-button" data-mode="mud"><span class="mode-symbol mud-symbol">▧</span> MUD</button>
+            </div>
+            <div id="obstacleHeightControls">
+              <div class="field-row range-heading"><label for="wallHeightSlider">OBSTACLE HEIGHT</label><output id="wallHeightValue">2 LEVELS</output></div>
+              <input id="wallHeightSlider" type="range" min="1" max="6" value="2">
+              <div class="range-caption"><span>LOW BARRIER</span><span>TALL STRUCTURE</span></div>
+            </div>
+            <div class="control-divider"></div>
+            <div class="field-row"><label for="algorithmSelect">PLANNING STRATEGY</label><span class="field-note">SEARCH CORE</span></div>
+            <select id="algorithmSelect" class="select-control">
+              <option value="astar">A* — balanced optimal search</option>
+              <option value="dijkstra">Dijkstra — cost optimal</option>
+              <option value="weighted">Weighted A* — faster estimate</option>
+              <option value="greedy">Greedy Best-First — goal focused</option>
+            </select>
+            <div class="field-row movement-row" id="motionModelRow"><span>MOTION MODEL</span><span class="field-note">GRID CONNECTIVITY</span></div>
+            <div class="segmented" role="group" aria-label="Movement directions">
+              <button class="segment active" data-movement="4">4 DIRECTIONS</button>
+              <button class="segment" data-movement="8">8 DIRECTIONS</button>
+            </div>
+            <div class="control-divider"></div>
+            <div class="field-row"><label for="clearanceSlider" id="clearanceLabel">ROBOT FOOTPRINT CLEARANCE</label><output id="clearanceValue">0 CELLS</output></div>
+            <input id="clearanceSlider" type="range" min="0" max="3" value="0">
+            <div class="range-caption" id="clearanceCaption"><span>POINT ROBOT</span><span>WIDER FOOTPRINT</span></div>
+            <div class="field-row range-heading"><label for="turnSlider" id="turnLabel">TURNING PENALTY</label><output id="turnValue">0.4</output></div>
+            <input id="turnSlider" type="range" min="0" max="20" value="4">
+            <div class="range-caption"><span>MINIMAL TURNS</span><span>SMOOTHER ROUTE</span></div>
+            <div class="field-row range-heading"><label for="weightSlider">HEURISTIC WEIGHT</label><output id="weightValue">1.65×</output></div>
+            <input id="weightSlider" type="range" min="1" max="3" step="0.05" value="1.65">
+            <div class="range-caption"><span>MORE ACCURATE</span><span>MORE AGGRESSIVE</span></div>
+            <div class="field-row range-heading" id="flightCeilingRow" hidden><label for="flightCeilingSlider">FLIGHT CEILING</label><output id="flightCeilingValue">6 LEVELS</output></div>
+            <input id="flightCeilingSlider" type="range" min="3" max="10" value="6" hidden>
+            <div class="range-caption" id="flightCeilingCaption" hidden><span>LOW CEILING</span><span>HIGH CEILING</span></div>
+            <div id="droneCostControls" hidden>
+              <div class="control-divider"></div>
+              <div class="field-label">FLIGHT ENVIRONMENT / COST MODEL</div>
+              <div class="field-row"><label for="windDirectionSelect">WIND FLOW DIRECTION</label><span class="field-note">SIMULATED</span></div>
+              <select id="windDirectionSelect" class="select-control">
+                <option value="calm">Calm air</option>
+                <option value="east">Toward East</option>
+                <option value="west">Toward West</option>
+                <option value="north">Toward North</option>
+                <option value="south">Toward South</option>
+              </select>
+              <div class="field-row range-heading"><label for="windStrengthSlider">WIND EXPOSURE PENALTY</label><output id="windStrengthValue">0.0</output></div>
+              <input id="windStrengthSlider" type="range" min="0" max="3" step="0.1" value="0">
+              <div class="range-caption"><span>CALM</span><span>STRONGER EFFECT</span></div>
+              <div class="field-row range-heading"><label for="energyWeightSlider">ENERGY WEIGHT</label><output id="energyWeightValue">0.18</output></div>
+              <input id="energyWeightSlider" type="range" min="0" max="2" step="0.05" value="0.18">
+              <div class="range-caption"><span>LOWER ESTIMATED ENERGY</span><span>LOWER RAW DISTANCE</span></div>
+              <div class="field-row range-heading"><label for="riskWeightSlider">OBSTACLE RISK WEIGHT</label><output id="riskWeightValue">0.80</output></div>
+              <input id="riskWeightSlider" type="range" min="0" max="3" step="0.1" value="0.8">
+              <div class="range-caption"><span>LESS CONSERVATIVE</span><span>MORE CLEARANCE</span></div>
+            </div>
+            <label class="check-row" id="smoothingRow"><input id="smoothToggle" type="checkbox" checked><span class="check-ui"></span><span>Apply safe path smoothing</span></label>
+            <div class="field-row"><label for="smoothingMethodSelect">TRAJECTORY OPTIMIZER</label><span class="field-note">COLLISION CHECKED</span></div>
+            <select id="smoothingMethodSelect" class="select-control">
+              <option value="bezier">Bézier (drone) / line-of-sight (ground)</option>
+              <option value="bspline">Cubic B-Spline</option>
+              <option value="elastic-band">Elastic Band</option>
+            </select>
+            <p class="control-note">Unsafe smoothed output falls back to the original grid path.</p>
+            <div class="control-divider"></div>
+            <div class="field-label">PERCEPTION / SYNTHETIC SENSOR</div>
+            <div class="field-row"><label for="sensorTypeSelect">SENSOR MODEL</label><span class="field-note">SIMULATED</span></div>
+            <select id="sensorTypeSelect" class="select-control">
+              <option value="lidar">2D LiDAR scan</option>
+              <option value="rgbd">RGB-D depth samples</option>
+            </select>
+            <div class="field-row range-heading"><label for="sensorRangeSlider">SENSOR RANGE</label><output id="sensorRangeValue">7.0 CELLS</output></div>
+            <input id="sensorRangeSlider" type="range" min="2" max="12" step="0.5" value="7">
+            <div class="range-caption"><span>NEAR FIELD</span><span>LONG RANGE</span></div>
+            <button class="secondary-button" id="scanButton"><span>◎</span> SCAN ENVIRONMENT</button>
+            <div class="sensor-readout"><span>RETURNED POINTS</span><strong id="sensorPointCount">0</strong></div>
+            <p class="control-note">Ray-cast measurements are generated from the editable world model. They are not readings from physical hardware.</p>
+            <div class="control-divider"></div>
+            <div class="field-label">TRAJECTORY FOLLOWING / CONTROL</div>
+            <div class="field-row"><label for="controllerSelect">SIMULATED CONTROLLER</label><span class="field-note">FEEDBACK LOOP</span></div>
+            <select id="controllerSelect" class="select-control">
+              <option value="open-loop">Open-loop path playback</option>
+              <option value="pid">PID path follower</option>
+              <option value="mpc">MPC-lite receding horizon</option>
+            </select>
+            <p class="control-note">PID uses heading feedback; MPC-lite scores short planar control candidates. Neither is a PX4 flight stack.</p>
+            <div class="control-divider"></div>
+            <div class="field-row"><label for="speedSlider">EXECUTION SPEED</label><output id="speedValue">1.0×</output></div>
+            <input id="speedSlider" type="range" min="0.5" max="3" step="0.1" value="1">
+            <div class="range-caption"><span>PRECISE</span><span>FAST</span></div>
+            <button class="primary-button" id="findButton"><span>⌕</span> PLAN NAVIGATION <b>↗</b></button>
+            <button class="secondary-button" id="simulateButton" disabled><span>▶</span> EXECUTE TRAJECTORY</button>
+            <button class="utility-button export-button" id="exportButton" disabled>EXPORT ROUTE JSON</button>
+            <div class="action-row">
+              <button class="utility-button" id="stopButton" disabled>PAUSE</button>
+              <button class="utility-button warning-button" id="injectButton" disabled>SIMULATE RANGE ALERT</button>
+            </div>
+          </section>
+
+
+          <section class="panel integration-panel">
+            <div class="integration-heading">
+              <div><div class="panel-kicker">EXTERNAL SYSTEMS / MQTT OVER WSS</div><h2>IoT & simulation bridge</h2></div>
+              <span class="connection-pill" id="mqttState">OFFLINE</span>
+            </div>
+            <label class="integration-label" for="mqttUrl">BROKER WEBSOCKET URL</label>
+            <input class="integration-input" id="mqttUrl" value="wss://broker.emqx.io:8084/mqtt" spellcheck="false" autocomplete="off">
+            <label class="integration-label" for="mqttPrefix">TEAM TOPIC PREFIX</label>
+            <input class="integration-input" id="mqttPrefix" value="cs412/roboroute_sentinel/team_demo_7f31" spellcheck="false" autocomplete="off">
+            <div class="integration-actions">
+              <button class="secondary-button" id="mqttConnectButton">CONNECT MQTT</button>
+              <button class="utility-button" id="mqttDisconnectButton" disabled>DISCONNECT</button>
+            </div>
+            <p class="control-note">Gateway fuses the ESP32 beacons into dynamic hazard zones. Pathfinder applies those zones as ground obstacles / risk costs and altitude-aware drone restrictions.</p>
+            <div class="gateway-card" id="gatewaySummary">Waiting for Gateway risk map and safety decisions.</div>
+            <div id="iotRiskZonesList" class="iot-targets" aria-live="polite"><span class="empty-targets">No IoT risk zones received.</span></div>
+            <button class="utility-button" id="applyIotRiskMapButton" disabled>APPLY RISK MAP & RE-PLAN</button>
+            <div class="control-divider"></div>
+            <div class="field-label">MAP CALIBRATION / METRIC EXPORT</div>
+            <div class="calibration-grid">
+              <label>METRES / CELL<input class="integration-input" id="mapResolution" type="number" min="0.05" max="10" step="0.05" value="0.5"></label>
+              <label>METRES / ALTITUDE LEVEL<input class="integration-input" id="altitudeScale" type="number" min="0.05" max="10" step="0.05" value="0.5"></label>
+              <label>ORIGIN EAST (m)<input class="integration-input" id="originEast" type="number" step="0.1" value="0"></label>
+              <label>ORIGIN NORTH (m)<input class="integration-input" id="originNorth" type="number" step="0.1" value="0"></label>
+              <label>DRONE ALTITUDE ORIGIN (m)<input class="integration-input" id="originAltitude" type="number" step="0.1" value="1.5"></label>
+            </div>
+            <button class="secondary-button" id="sendMissionButton" disabled>PUBLISH PLANNED MISSION TO SIMULATOR</button>
+            <div class="control-divider"></div>
+            <label class="integration-label" for="operatorCommand">BROWSER → GATEWAY COMMAND (JSON)</label>
+            <textarea class="integration-input command-input" id="operatorCommand" rows="2">{"command":"set_mode","value":"CAUTIOUS"}</textarea>
+            <button class="utility-button" id="sendCommandButton" disabled>SEND COMMAND TO GATEWAY</button>
+            <p class="control-note">Demo broker: public and unauthenticated. Change the example topic prefix to a team-unique value. Never send credentials, personal data, or real vehicle commands through this demo broker.</p>
+          </section>
+
+          <section class="panel telemetry-panel">
+            <div class="panel-kicker" id="telemetryTitle">ROBOT STATE / DIFFERENTIAL DRIVE</div>
+            <div class="telemetry-grid">
+              <div><span id="telemetryLabelA">HEADING</span><strong id="headingValue">0.0°</strong></div>
+              <div><span id="telemetryLabelB">CELL SPEED</span><strong id="linearValue">0.00 cells/s</strong></div>
+              <div><span id="telemetryLabelC">LEFT WHEEL</span><strong id="leftWheelValue">0.00 cells/s</strong></div>
+              <div><span id="telemetryLabelD">RIGHT WHEEL</span><strong id="rightWheelValue">0.00 cells/s</strong></div>
+            </div>
+            <div class="status-row"><span class="status-indicator" id="statusIndicator"></span><span id="statusText">AWAITING PLAN</span><span class="replan-count" id="replanCount">RE-PLANS 0</span></div>
+          </section>
+        </aside>
+      </section>
+
+      <section class="results-section">
+        <div class="section-heading"><div><div class="panel-kicker">PLANNER OUTPUT</div><h2>Mission telemetry</h2></div><span class="result-mode" id="resultMode">NO ACTIVE PLAN</span></div>
+        <div class="metrics-grid">
+          <div class="metric-panel panel"><span>PLANNED COST</span><strong id="pathCost">—</strong><small id="metricCostNote">terrain + motion + turns</small></div>
+          <div class="metric-panel panel"><span id="metricDistanceLabel">GEOMETRIC DISTANCE</span><strong id="distanceCost">—</strong><small>grid cells travelled</small></div>
+          <div class="metric-panel panel"><span id="metricTurnsLabel">HEADING CHANGES</span><strong id="turnCount">—</strong><small>45° turn increments</small></div>
+          <div class="metric-panel panel"><span>STATES EXPANDED</span><strong id="nodesVisited">—</strong><small>unique map cells</small></div>
+          <div class="metric-panel panel"><span>PLANNING TIME</span><strong id="searchTime">—</strong><small>local browser execution</small></div>
+          <div class="metric-panel panel"><span>TRAJECTORY SAMPLES</span><strong id="pathSteps">—</strong><small>after optional smoothing</small></div>
+        </div>
+      </section>
+      <section class="drone-cost-metrics panel" id="droneCostMetrics" hidden>
+        <div class="panel-kicker">FLIGHT COST BREAKDOWN / ESTIMATED MODEL VALUES</div>
+        <div class="flight-cost-grid">
+          <div><span>ENERGY PROXY</span><strong id="energyCost">—</strong></div>
+          <div><span>OBSTACLE RISK</span><strong id="riskCost">—</strong></div>
+          <div><span>WIND EXPOSURE</span><strong id="windCost">—</strong></div>
+          <div><span>VERTICAL MOTION</span><strong id="verticalCost">—</strong></div>
+        </div>
+      </section>
+
+      <section class="comparison-section panel">
+        <div class="section-heading compare-heading"><div><div class="panel-kicker">BENCHMARK / SAME WORLD MODEL</div><h2>Compare planning strategies</h2><p>Run all planners against the same map, terrain, clearance, and motion constraints.</p></div><button class="secondary-button compare-button" id="compareButton">COMPARE ALL PLANNERS</button></div>
+        <div class="table-wrap">
+          <table class="comparison-table">
+            <thead><tr><th>STRATEGY</th><th>FOUND</th><th>PLANNED COST</th><th>EXPANDED</th><th>TIME</th><th>OPTIMALITY</th></tr></thead>
+            <tbody id="comparisonBody"><tr><td colspan="6" class="table-empty">Run a benchmark to compare algorithms on the current world model.</td></tr></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="concept-grid">
+        <article class="concept-panel panel"><div class="concept-top"><span class="concept-tag">A* COST FUNCTION</span><span class="concept-icon">ƒ</span></div><div class="formula">f(n) = g(n) + h(n)</div><p><b>g(n)</b> accumulates travel, terrain, and turn costs. <b>h(n)</b> estimates the remaining distance using Manhattan or octile geometry.</p></article>
+        <article class="concept-panel panel"><div class="concept-top"><span class="concept-tag">DIFFERENTIAL DRIVE</span><span class="concept-icon">↗</span></div><div class="formula">v = (vR + vL) / 2</div><p><b>ω = (vR − vL) / L</b>. Ground-robot telemetry converts heading correction into left and right wheel commands.</p></article>
+        <article class="concept-panel panel"><div class="concept-top"><span class="concept-tag">3D FLIGHT SPACE</span><span class="concept-icon">✣</span></div><div class="formula">q = (x, y, z)</div><p>The drone planner searches a voxel space. It includes estimated energy, wind exposure, obstacle proximity, altitude and direction-change costs, then collision-checks a rounded flight path.</p></article>
+      </section>
+
+      <footer class="footer"><span>PATHFINDER <i>·</i> AUTONOMOUS ROBOT NAVIGATION</span><span>PLANNING IS NOT CONTROL <b>✳</b></span></footer>
+    </main>
+  </div>
+  <script type="module" src="src/app.js"></script>
+</body>
+</html>
