@@ -33,7 +33,7 @@ The browser remains an **educational simulator with an interactive 3D visualizat
 
 ## Demo video
 
-The single animated preview above links to the full MP4 video. It shows the ground-robot baseline route, an IoT hazard event, Pathfinder replanning, and the drone's altitude-aware path. The route geometry is generated from this repository's planners. This is a scripted simulation showcase, not a live recording of Gazebo, PX4 SITL, Wokwi, or physical hardware. [Open the full MP4 demo](assets/pathfinder-roboroute-demo.mp4).
+The single animated preview above links to the full MP4 video. It shows the ground-robot baseline route, an IoT hazard event, Pathfinder replanning, and the drone's altitude-aware path. The route geometry is generated from this repository's planners. This is a scripted simulation showcase, not a live recording of Gazebo, PX4 SITL, Wokwi, or physical hardware..
 
 ## Vehicle models
 
