@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { hazardHoldAnswered, riskMapIncomplete, riskMapSignature, simulatedGripForTerrain } from '../src/integration/contracts.js'
+import { hazardHoldAnswered, riskMapIncomplete, riskMapSignature, simulatedGripForTerrain, terrainLabel } from '../src/integration/contracts.js'
 
 const zone = (over = {}) => ({
   id: 'zone_a', state: 'CAUTION', x: 12, y: 5, radius_cells: 2, severity: 20,
@@ -28,8 +28,12 @@ test('a real hazard change still changes the signature', () => {
 test('simulated surface mapping is documented and total', () => {
   assert.equal(simulatedGripForTerrain('mud'), 10)
   assert.equal(simulatedGripForTerrain('rough'), 30)
+  assert.equal(simulatedGripForTerrain(4), 10, 'the grid stores MUD as the multiplier 4')
+  assert.equal(simulatedGripForTerrain(2), 30, 'the grid stores ROUGH as the multiplier 2')
   assert.equal(simulatedGripForTerrain('wall'), null)
   assert.equal(simulatedGripForTerrain(undefined), null)
+  assert.equal(terrainLabel(4), 'MUD')
+  assert.equal(terrainLabel(2), 'ROUGH')
 })
 
 test('a hold is released only by a fresh answer for the node we asked', () => {

@@ -183,11 +183,20 @@ export function validateOperatorCommand(value) {
 // confirmed before anyone treats them as calibrated. They are conservative:
 // MUD sits under the Gateway's critical-traction cut-off, ROUGH under its caution
 // threshold.
-export const SIM_SURFACE_GRIP = { mud: 10, rough: 30 }
+// The grid stores terrain as a cost multiplier (ROUGH = 2, MUD = 4), so both the
+// numeric value and the name are accepted here.
+export const SIM_SURFACE_GRIP = { 2: 30, 4: 10, rough: 30, mud: 10 }
 
 export function simulatedGripForTerrain(kind) {
-  const value = SIM_SURFACE_GRIP[String(kind ?? '')]
+  if (kind === undefined || kind === null || kind === '') return null
+  const value = SIM_SURFACE_GRIP[String(kind)]
   return value === undefined ? null : value
+}
+
+export function terrainLabel(kind) {
+  if (String(kind) === '4' || kind === 'mud') return 'MUD'
+  if (String(kind) === '2' || kind === 'rough') return 'ROUGH'
+  return String(kind ?? '')
 }
 
 // Stable projection of a Gateway risk map. Sensor readings drift by a centimetre

@@ -2,7 +2,7 @@ import { findPath, findDronePath } from './pathfinding.js'
 import { pidControlStep, chooseMpcControl, wrapAngle } from './control.js'
 import { simulateSensorScan } from './perception.js'
 import { MqttWebSocketClient } from './integration/mqtt_ws.js'
-import { buildMetricMission, buildRiskNavigationLayers, isGatewayRiskMapFresh, isPublishIntervalElapsed, normalizeRiskMap, hazardHoldAnswered, riskMapIncomplete, riskMapSignature, simulatedGripForTerrain, validateOperatorCommand, validateTopicPrefix } from './integration/contracts.js'
+import { buildMetricMission, buildRiskNavigationLayers, isGatewayRiskMapFresh, isPublishIntervalElapsed, normalizeRiskMap, hazardHoldAnswered, riskMapIncomplete, terrainLabel, riskMapSignature, simulatedGripForTerrain, validateOperatorCommand, validateTopicPrefix } from './integration/contracts.js'
 
 const columns = 28
 const rows = 18
@@ -1527,7 +1527,7 @@ function publishSimulatedSurface() {
     client.publish(`${state.mqttPrefix}/nodes/zone_b/simulated_surface`,
       JSON.stringify({ schema: 'roboroute.sim_surface.v1', grip_pct: worst.grip }))
     state.mqttLastSimSurfaceAt = now
-    updateStatus(`SIM SURFACE SENT TO NODE B · ${worst.kind} · ${worst.grip}%`, 'active')
+    updateStatus(`SIM SURFACE SENT TO NODE B · ${terrainLabel(worst.kind)} · ${worst.grip}%`, 'active')
     return true
   } catch (error) {
     updateStatus(`SIM SURFACE NOT SENT · ${error.message}`, 'error')
