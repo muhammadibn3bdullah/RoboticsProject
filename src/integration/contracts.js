@@ -211,3 +211,20 @@ export function riskMapSignature(mode, zones) {
     }))
   })
 }
+
+// A map-edit hold is released only by a Gateway map published after the request that
+// still names the node we asked about and no longer calls it UNKNOWN. A map that
+// arrives before the request, a map that only mentions the other node, or a zone the
+// Gateway has not answered yet all keep the robot stopped. A valid answer with the
+// same risk state (for example CLEAR, because the reading did not change the zone)
+// does release it.
+export function hazardHoldAnswered(pending, zones, receivedAt) {
+  if (!pending || !Array.isArray(zones)) return false
+  const zone = zones.find(item => String(item?.id ?? '') === String(pending.zone ?? ''))
+  if (!zone) return false
+  if (String(zone.state ?? 'UNKNOWN') === 'UNKNOWN') return false
+  const received = Number(receivedAt)
+  const sentAt = Number(pending.sentAt)
+  if (!Number.isFinite(received) || !Number.isFinite(sentAt)) return false
+  return received > sentAt
+}

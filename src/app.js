@@ -2,7 +2,7 @@ import { findPath, findDronePath } from './pathfinding.js'
 import { pidControlStep, chooseMpcControl, wrapAngle } from './control.js'
 import { simulateSensorScan } from './perception.js'
 import { MqttWebSocketClient } from './integration/mqtt_ws.js'
-import { buildMetricMission, buildRiskNavigationLayers, isGatewayRiskMapFresh, isPublishIntervalElapsed, normalizeRiskMap, riskMapSignature, simulatedGripForTerrain, validateOperatorCommand, validateTopicPrefix } from './integration/contracts.js'
+import { buildMetricMission, buildRiskNavigationLayers, isGatewayRiskMapFresh, isPublishIntervalElapsed, normalizeRiskMap, hazardHoldAnswered, riskMapSignature, simulatedGripForTerrain, validateOperatorCommand, validateTopicPrefix } from './integration/contracts.js'
 
 const columns = 28
 const rows = 18
@@ -129,6 +129,7 @@ const state = {
   mqttLastSimRangeAt: 0,
   mqttLastSimSurfaceAt: 0,
   awaitingGatewayHazard: false,
+  pendingHazard: null,
   iotRiskZones: [],
   iotRiskMode: 'AUTO',
   iotRiskReceivedAt: 0,
@@ -842,6 +843,7 @@ function applyCell(x, y) {
     draw()
     const robot = state.robotPosition ?? start
     state.awaitingGatewayHazard = true
+    state.pendingHazard = { zone: state.mode === 'wall' ? 'zone_a' : 'zone_b', sentAt: Date.now() }
     stopAnimation()
     updateStatus(state.mode === 'wall'
       ? 'OBSTACLE ADDED · HOLDING FOR GATEWAY DECISION'
@@ -1689,7 +1691,12 @@ function handleMqttMessage(topic, rawPayload) {
       if (normalized.seq <= state.iotRiskSeq) return
       const previousMode = effectiveIotMode()
       const signature = riskMapSignature(normalized.mode, normalized.zones)
-      const changed = signature !== state.iotRiskSignature
+      // The first map of a session, and any map that still contains an UNKNOWN zone,
+      // is a baseline, not a hazard report: it must not invalidate a plan the operator
+      // has just made. UNKNOWN zones already fail closed through the freshness check.
+      const baseline = !state.iotRiskSignature
+      const hasUnknownZone = normalized.zones.some(zone => zone.state === 'UNKNOWN')
+      const changed = !baseline && !hasUnknownZone && signature !== state.iotRiskSignature
       state.iotRiskSeq = normalized.seq
       state.iotRiskZones = normalized.zones
       state.iotRiskMode = normalized.mode
@@ -1701,10 +1708,17 @@ function handleMqttMessage(topic, rawPayload) {
       if (previousMode === 'PAUSE' && normalized.mode !== 'PAUSE') updateStatus('GATEWAY RESUMED · RE-PLAN BEFORE EXECUTION', 'active')
       ui.sendMission.disabled = !state.result?.found || !state.mqttClient?.connected || !hasFreshGatewayRiskMap() || effectiveIotMode() === 'PAUSE'
       if (changed && state.result?.found) {
-        if (state.awaitingGatewayHazard && effectiveIotMode() !== 'PAUSE' && hasFreshGatewayRiskMap()) {
-          // The hold was a hazard report we sent to a beacon. The Gateway has now
-          // answered, so rebuild the route from its map and resume from where the
-          // robot stopped. PAUSE and a stale map keep the hold latched.
+        const pending = state.pendingHazard
+        const answered = hazardHoldAnswered(pending, normalized.zones, state.iotRiskReceivedAt)
+        if (pending && !answered) {
+          // A hold is only released by a map published after the request that names the
+          // node we asked. An unrelated zone update, a map older than our request, or a
+          // zone the Gateway still calls UNKNOWN keeps the robot stopped.
+          updateStatus('HOLDING · WAITING FOR THE GATEWAY TO ANSWER THIS NODE', 'active')
+        } else if (pending && effectiveIotMode() !== 'PAUSE' && hasFreshGatewayRiskMap()) {
+          // The node answered. Rebuild the route from the Gateway's map and resume from
+          // where the robot stopped. PAUSE and a stale map keep the hold latched.
+          state.pendingHazard = null
           state.awaitingGatewayHazard = false
           replanFromRobot(performance.now(), 'IOT RISK MAP CHANGED · ROUTE RE-PLANNED AUTOMATICALLY')
           if (state.result?.found && !state.running) simulate()
@@ -1717,6 +1731,7 @@ function handleMqttMessage(topic, rawPayload) {
           replanFromRobot(performance.now(), 'IOT RISK MAP CHANGED · ROUTE RE-PLANNED AUTOMATICALLY')
         } else {
           if (state.running) stopAnimation()
+          state.pendingHazard = null
           state.awaitingGatewayHazard = false
           clearResult()
           updateStatus(state.running ? 'GATEWAY PAUSE · NAVIGATION STOPPED' : 'IOT RISK MAP CHANGED · RE-PLAN TO APPLY NEW ZONES', 'active')

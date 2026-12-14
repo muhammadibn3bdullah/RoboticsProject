@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { riskMapSignature, simulatedGripForTerrain } from '../src/integration/contracts.js'
+import { hazardHoldAnswered, riskMapSignature, simulatedGripForTerrain } from '../src/integration/contracts.js'
 
 const zone = (over = {}) => ({
   id: 'zone_a', state: 'CAUTION', x: 12, y: 5, radius_cells: 2, severity: 20,
@@ -30,4 +30,19 @@ test('simulated surface mapping is documented and total', () => {
   assert.equal(simulatedGripForTerrain('rough'), 30)
   assert.equal(simulatedGripForTerrain('wall'), null)
   assert.equal(simulatedGripForTerrain(undefined), null)
+})
+
+test('a hold is released only by a fresh answer for the node we asked', () => {
+  const pending = { zone: 'zone_a', sentAt: 1000 }
+  const clearA = { id: 'zone_a', state: 'CLEAR' }
+  const blockedA = { id: 'zone_a', state: 'BLOCKED' }
+  const unknownA = { id: 'zone_a', state: 'UNKNOWN' }
+  const clearB = { id: 'zone_b', state: 'CLEAR' }
+  assert.equal(hazardHoldAnswered(pending, [blockedA], 2000), true)
+  assert.equal(hazardHoldAnswered(pending, [clearA], 2000), true, 'same risk state still answers')
+  assert.equal(hazardHoldAnswered(pending, [clearB], 2000), false, 'other node does not answer')
+  assert.equal(hazardHoldAnswered(pending, [unknownA], 2000), false, 'UNKNOWN is not an answer')
+  assert.equal(hazardHoldAnswered(pending, [clearA], 900), false, 'a map older than the request does not answer')
+  assert.equal(hazardHoldAnswered(null, [clearA], 2000), false, 'no pending hold')
+  assert.equal(hazardHoldAnswered(pending, [], 2000), false, 'empty map')
 })
