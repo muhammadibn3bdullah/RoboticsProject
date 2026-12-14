@@ -1740,8 +1740,12 @@ function handleMqttMessage(topic, rawPayload) {
       ui.sendMission.disabled = !state.result?.found || !state.mqttClient?.connected || !hasFreshGatewayRiskMap() || effectiveIotMode() === 'PAUSE'
       if (changed && state.result?.found) {
         const pending = state.pendingHazard
+        // The map must arrive after the node's acknowledgment, so it cannot be a map the
+        // Gateway published before it ever saw the reading. Even then this is ordering,
+        // not proof that the Gateway used the reading; motion stays with the operator.
         const answered = Boolean(pending && pending.acked
-          && hazardHoldAnswered(pending, normalized.zones, state.iotRiskReceivedAt))
+          && hazardHoldAnswered({ ...pending, sentAt: pending.ackedAt ?? pending.sentAt },
+            normalized.zones, state.iotRiskReceivedAt))
         if (pending && !answered) {
           // A hold is released only when the node acknowledged this exact request and a
           // map published after it names the zone we asked about. Anything else keeps the
@@ -1784,6 +1788,7 @@ function handleMqttMessage(topic, rawPayload) {
   } else if (topic.endsWith('/ack')) {
     if (simAckMatches(state.pendingHazard, payload)) {
       state.pendingHazard.acked = payload.accepted === true
+      state.pendingHazard.ackedAt = Date.now()
       state.pendingHazard.rejected = payload.accepted !== true
       updateStatus(payload.accepted
         ? 'READING ACCEPTED BY THE NODE · WAITING FOR THE GATEWAY MAP'
