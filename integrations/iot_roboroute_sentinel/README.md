@@ -24,6 +24,17 @@ These are source projects ready to import. The repository does not claim to cont
 pre-created Wokwi cloud projects: each project must be saved and made public from the
 student's Wokwi account, then its real share URL must be added to `WOKWI_LINKS_TO_FILL.txt`.
 
+## Run the chain on one machine, without Wokwi
+
+`npm run sim:iot` executes these same three firmware files on your computer
+against the public broker, drives the sensors through CLEAR, BLOCKED and
+CAUTIOUS, and checks the browser MQTT modules with a Node probe. It prints
+`RESULT: PASS` when the browser side received a CLEAR map, a BLOCKED map and the
+CAUTIOUS mode the browser requested. See [`sim/README.md`](sim/README.md) for
+what is real (firmware, broker, browser modules) and what is emulated (the ESP32
+pins). Use it to check the MQTT path before a Wokwi demo; it does not replace
+recording the eight Wokwi scenarios below.
+
 ## Network and topic design
 
 Demo broker: `broker.emqx.io:1883` (public, unencrypted MQTT for simulation only).

@@ -10,7 +10,8 @@
     "test:iot": "node scripts/run-python-tests.mjs iot",
     "test:ground": "node scripts/run-python-tests.mjs ground",
     "test:px4": "node scripts/run-python-tests.mjs px4",
-    "test:all": "npm test && npm run test:iot && npm run test:ground && npm run test:px4"
+    "test:all": "npm test && npm run test:iot && npm run test:ground && npm run test:px4",
+    "sim:iot": "python3 integrations/iot_roboroute_sentinel/sim/run_stack.py"
   },
   "engines": {
     "node": ">=20"

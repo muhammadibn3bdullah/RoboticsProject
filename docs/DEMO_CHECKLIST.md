@@ -1,6 +1,7 @@
 # Pathfinder + RoboRoute Sentinel Demo Checklist
 
 ## Before the demo
+- [ ] Run `npm run sim:iot` once on the demo machine and confirm it reports PASS (it exercises the same firmware and broker without Wokwi).
 - [ ] Replace `team_demo_7f31` with a unique team prefix in Node A, Node B, Gateway, Pathfinder UI and ROS 2 launch arguments.
 - [ ] Create three individual public Wokwi MicroPython ESP32 projects.
 - [ ] Verify that each project can connect to `broker.emqx.io` through Wokwi networking.
