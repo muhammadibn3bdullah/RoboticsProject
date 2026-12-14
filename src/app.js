@@ -2,7 +2,7 @@ import { findPath, findDronePath } from './pathfinding.js'
 import { pidControlStep, chooseMpcControl, wrapAngle } from './control.js'
 import { simulateSensorScan } from './perception.js'
 import { MqttWebSocketClient } from './integration/mqtt_ws.js'
-import { buildMetricMission, buildRiskNavigationLayers, isGatewayRiskMapFresh, isPublishIntervalElapsed, normalizeRiskMap, hazardHoldAnswered, riskMapSignature, simulatedGripForTerrain, validateOperatorCommand, validateTopicPrefix } from './integration/contracts.js'
+import { buildMetricMission, buildRiskNavigationLayers, isGatewayRiskMapFresh, isPublishIntervalElapsed, normalizeRiskMap, hazardHoldAnswered, riskMapIncomplete, riskMapSignature, simulatedGripForTerrain, validateOperatorCommand, validateTopicPrefix } from './integration/contracts.js'
 
 const columns = 28
 const rows = 18
@@ -262,6 +262,13 @@ function effectiveIotMode() {
 
 function hasFreshGatewayRiskMap() {
   return isGatewayRiskMapFresh(state.iotRiskReceivedAt, Date.now(), IOT_RISK_STALE_AFTER_MS)
+}
+
+// An UNKNOWN zone means the Gateway has not heard from that beacon. A map like that is
+// fresh but not usable, so it blocks planning and execution rather than passing as safe.
+function incompleteRiskMap() {
+  if (!state.mqttClient?.connected) return false
+  return riskMapIncomplete(state.iotRiskZones)
 }
 
 function currentConfig(overrides = {}) {
@@ -1041,14 +1048,16 @@ function search() {
   state.algorithm = ui.algorithm.value
   state.smoothingMethod = ui.smoothingMethod.value
   state.controllerMode = ui.controller.value
-  if (effectiveIotMode() === 'PAUSE') {
+  if (effectiveIotMode() === 'PAUSE' || incompleteRiskMap()) {
     state.result = { found: false, path: [], smoothedPath: [], visited: [], duration: 0,
       cost: 0, distanceCost: 0, turnCount: 0, algorithm: ui.algorithm.value }
     updateMetrics(state.result)
     ui.exportRoute.disabled = true
     ui.sendMission.disabled = true
     ui.empty.hidden = false
-    updateStatus(state.iotRiskStale ? 'GATEWAY RISK MAP STALE · FAIL-CLOSED STOP' : 'GATEWAY PAUSE · ALL NAVIGATION BLOCKED', 'error')
+    updateStatus(state.iotRiskStale
+      ? 'GATEWAY RISK MAP STALE · FAIL-CLOSED STOP'
+      : (incompleteRiskMap() ? 'GATEWAY RISK MAP INCOMPLETE · UNKNOWN ZONE · NAVIGATION BLOCKED' : 'GATEWAY PAUSE · ALL NAVIGATION BLOCKED'), 'error')
     draw()
     return
   }
@@ -1087,8 +1096,10 @@ function activePath(result = state.result) {
 
 function simulate() {
   markIoTRiskMapStale()
-  if (effectiveIotMode() === 'PAUSE') {
-    updateStatus('EXECUTION BLOCKED · GATEWAY PAUSE OR STALE RISK MAP', 'error')
+  if (effectiveIotMode() === 'PAUSE' || incompleteRiskMap()) {
+    updateStatus(incompleteRiskMap() && !state.iotRiskStale
+      ? 'EXECUTION BLOCKED · GATEWAY RISK MAP INCOMPLETE'
+      : 'EXECUTION BLOCKED · GATEWAY PAUSE OR STALE RISK MAP', 'error')
     return
   }
   if (!state.result?.found || state.running) return
@@ -1720,8 +1731,10 @@ function handleMqttMessage(topic, rawPayload) {
           // where the robot stopped. PAUSE and a stale map keep the hold latched.
           state.pendingHazard = null
           state.awaitingGatewayHazard = false
-          replanFromRobot(performance.now(), 'IOT RISK MAP CHANGED · ROUTE RE-PLANNED AUTOMATICALLY')
-          if (state.result?.found && !state.running) simulate()
+          // Recalculate the route, never restart the motors: after a safety stop the
+          // robot moves again only when the operator presses EXECUTE TRAJECTORY.
+          replanFromRobot(performance.now(), 'ROUTE RE-CALCULATED AFTER THE GATEWAY ANSWER · PRESS EXECUTE TO CONTINUE')
+          if (state.result?.found) ui.simulate.disabled = false
         } else if (state.running && effectiveIotMode() !== 'PAUSE') {
           // A live map change while driving is a hazard report from the IoT layer:
           // re-plan from the robot's current pose instead of stopping and waiting

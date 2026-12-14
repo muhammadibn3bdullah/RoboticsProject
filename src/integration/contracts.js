@@ -228,3 +228,13 @@ export function hazardHoldAnswered(pending, zones, receivedAt) {
   if (!Number.isFinite(received) || !Number.isFinite(sentAt)) return false
   return received > sentAt
 }
+
+// A risk map that still contains an UNKNOWN zone is incomplete: the Gateway has not
+// heard from that beacon yet, or the beacon is stale. Freshness alone does not make
+// such a map usable, so planning and execution refuse it even when it just arrived.
+// BLOCKED zones are not incomplete: they are real hazard information and planning
+// still routes around them.
+export function riskMapIncomplete(zones) {
+  if (!Array.isArray(zones)) return true
+  return zones.some(zone => String(zone?.state ?? 'UNKNOWN') === 'UNKNOWN')
+}

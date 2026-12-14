@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { hazardHoldAnswered, riskMapSignature, simulatedGripForTerrain } from '../src/integration/contracts.js'
+import { hazardHoldAnswered, riskMapIncomplete, riskMapSignature, simulatedGripForTerrain } from '../src/integration/contracts.js'
 
 const zone = (over = {}) => ({
   id: 'zone_a', state: 'CAUTION', x: 12, y: 5, radius_cells: 2, severity: 20,
@@ -45,4 +45,12 @@ test('a hold is released only by a fresh answer for the node we asked', () => {
   assert.equal(hazardHoldAnswered(pending, [clearA], 900), false, 'a map older than the request does not answer')
   assert.equal(hazardHoldAnswered(null, [clearA], 2000), false, 'no pending hold')
   assert.equal(hazardHoldAnswered(pending, [], 2000), false, 'empty map')
+})
+
+test('a fresh UNKNOWN zone still blocks planning', () => {
+  assert.equal(riskMapIncomplete([{ id: 'zone_a', state: 'UNKNOWN' }]), true)
+  assert.equal(riskMapIncomplete([{ id: 'zone_a', state: 'CLEAR' }, { id: 'zone_b', state: 'UNKNOWN' }]), true)
+  assert.equal(riskMapIncomplete([{ id: 'zone_a', state: 'BLOCKED' }, { id: 'zone_b', state: 'CLEAR' }]), false, 'BLOCKED is real hazard data, not incomplete')
+  assert.equal(riskMapIncomplete([]), false, 'an empty zone list is a valid all-clear map')
+  assert.equal(riskMapIncomplete(undefined), true, 'no map at all is not usable')
 })
