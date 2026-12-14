@@ -126,6 +126,8 @@ const state = {
   mqttPrefix: '',
   mqttLastCommandAt: 0,
   mqttLastMissionAt: 0,
+  mqttLastSimRangeAt: 0,
+  mqttLastSimSurfaceAt: 0,
   iotRiskZones: [],
   iotRiskMode: 'AUTO',
   iotRiskReceivedAt: 0,
@@ -221,6 +223,8 @@ const ui = {
   gatewaySummary: document.querySelector('#gatewaySummary'),
   iotRiskZonesList: document.querySelector('#iotRiskZonesList'),
   applyIotRiskMap: document.querySelector('#applyIotRiskMapButton'),
+  simRange: document.querySelector('#simRangeToggle'),
+  simSurface: document.querySelector('#simSurfaceButton'),
   mapResolution: document.querySelector('#mapResolution'),
   altitudeScale: document.querySelector('#altitudeScale'),
   originEast: document.querySelector('#originEast'),
@@ -830,6 +834,19 @@ function applyCell(x, y) {
     wallHeights.delete(key)
     terrain.set(key, 4)
   }
+  if (state.running && (state.mode === 'wall' || state.mode === 'rough' || state.mode === 'mud')) {
+    // The map changed under a robot that is already moving: keep the run, re-plan
+    // from where it actually is, and let the matching beacon see the reading. If no
+    // route survives the edit the re-plan stops the robot instead of driving blind.
+    draw()
+    state.replanCount += 1
+    ui.replanCount.textContent = `RE-PLANS ${state.replanCount}`
+    const robot = state.robotPosition ?? start
+    replanFromRobot(performance.now(), state.mode === 'wall' ? 'MAP EDIT · OBSTACLE ADDED' : 'MAP EDIT · TERRAIN CHANGED')
+    if (state.mode === 'wall') publishSimulatedRange(robot, { x, y })
+    else publishSimulatedSurface()
+    return
+  }
   clearResult()
   draw()
 }
@@ -1434,6 +1451,66 @@ function injectObstacle() {
   state.replanCount += 1
   ui.replanCount.textContent = `RE-PLANS ${state.replanCount}`
   replanFromRobot(performance.now(), 'LOCAL RANGE SENSOR · OBSTACLE DETECTED')
+  publishSimulatedRange(current, target)
+}
+
+// Opt-in simulation inputs. The application is the only component that knows where
+// the robot and the terrain are, so it can feed the two Wokwi beacons; the beacons
+// still validate, still publish ordinary telemetry, and still only ever become more
+// restrictive, so a synthetic reading can never clear a real hazard.
+function publishSimulatedRange(robot, cell) {
+  if (!ui.simRange?.checked) return
+  const client = state.mqttClient
+  if (!client?.connected || !state.mqttPrefix) return
+  const now = Date.now()
+  if (!isPublishIntervalElapsed(state.mqttLastSimRangeAt, now, 1000)) return
+  const metresPerCell = Number(ui.mapResolution.value) || 0.5
+  const cells = Math.hypot(cell.x - robot.x, cell.y - robot.y, (cell.z ?? 1) - (robot.z ?? 1))
+  const distanceCm = Math.min(400, Math.max(2, Number((cells * metresPerCell * 100).toFixed(1))))
+  try {
+    client.publish(`${state.mqttPrefix}/nodes/zone_a/simulated_range`,
+      JSON.stringify({ schema: 'roboroute.sim_range.v1', distance_cm: distanceCm, seq: state.replanCount }))
+    state.mqttLastSimRangeAt = now
+    updateStatus(`SIM RANGE SENT TO NODE A · ${distanceCm} cm`, 'active')
+  } catch (error) {
+    updateStatus(`SIM RANGE NOT SENT · ${error.message}`, 'error')
+  }
+}
+
+// Demo mapping only: the grid has ROUGH and MUD terrain but no measured traction
+// values, so these two numbers are a design choice that needs confirming before
+// anyone treats them as calibrated. They are deliberately conservative: MUD sits
+// under the Gateway's critical-traction cut-off, ROUGH under its caution threshold.
+const SIM_SURFACE_GRIP = { mud: 10, rough: 30 }
+
+function publishSimulatedSurface() {
+  const client = state.mqttClient
+  if (!client?.connected || !state.mqttPrefix) return
+  const now = Date.now()
+  if (!isPublishIntervalElapsed(state.mqttLastSimSurfaceAt, now, 1000)) return
+  const robot = state.robotPosition ?? start
+  let worst = null
+  for (let dy = -2; dy <= 2; dy += 1) {
+    for (let dx = -2; dx <= 2; dx += 1) {
+      const key = `${Math.round(robot.x) + dx},${Math.round(robot.y) + dy}`
+      const kind = terrain.get(key)
+      if (kind && SIM_SURFACE_GRIP[kind] !== undefined) {
+        if (worst === null || SIM_SURFACE_GRIP[kind] < worst.grip) worst = { kind, grip: SIM_SURFACE_GRIP[kind] }
+      }
+    }
+  }
+  if (!worst) {
+    updateStatus('NO MUD OR ROUGH TERRAIN NEAR THE ROBOT · NOTHING SENT TO NODE B', 'error')
+    return
+  }
+  try {
+    client.publish(`${state.mqttPrefix}/nodes/zone_b/simulated_surface`,
+      JSON.stringify({ schema: 'roboroute.sim_surface.v1', grip_pct: worst.grip }))
+    state.mqttLastSimSurfaceAt = now
+    updateStatus(`SIM SURFACE SENT TO NODE B · ${worst.kind} · ${worst.grip}%`, 'active')
+  } catch (error) {
+    updateStatus(`SIM SURFACE NOT SENT · ${error.message}`, 'error')
+  }
 }
 
 function generateRandomMap() {
@@ -1536,11 +1613,13 @@ function setMqttState(kind, message) {
   if (kind === 'connected') {
     ui.mqttConnect.disabled = true
     ui.mqttDisconnect.disabled = false
+    if (ui.simSurface) ui.simSurface.disabled = false
     ui.sendCommand.disabled = false
     ui.sendMission.disabled = !state.result?.found || !hasFreshGatewayRiskMap() || effectiveIotMode() === 'PAUSE'
   } else {
     ui.mqttConnect.disabled = false
     ui.mqttDisconnect.disabled = true
+    if (ui.simSurface) ui.simSurface.disabled = true
     ui.sendCommand.disabled = true
     ui.sendMission.disabled = true
   }
@@ -1794,6 +1873,7 @@ ui.mqttConnect.addEventListener('click', connectMqtt)
 ui.mqttDisconnect.addEventListener('click', disconnectMqtt)
 ui.sendMission.addEventListener('click', publishMetricMission)
 ui.sendCommand.addEventListener('click', sendGatewayCommand)
+ui.simSurface?.addEventListener('click', publishSimulatedSurface)
 ui.applyIotRiskMap.addEventListener('click', () => {
   if (!state.iotRiskZones.length) return
   search()

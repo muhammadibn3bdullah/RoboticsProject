@@ -23,8 +23,16 @@ STATUS_LED = Pin(25, Pin.OUT)
 ALARM_LED = Pin(26, Pin.OUT)
 BUZZER = Pin(27, Pin.OUT)
 
+SIM_RANGE_SUFFIX = "/nodes/zone_a/simulated_range"
+USE_SIMULATED_RANGE = True
+SIM_RANGE_MAX_AGE_MS = 3000
+SIM_RANGE_MIN_CM = 2
+SIM_RANGE_MAX_CM = 400
+
 seq = 0
 last_command_state = "UNKNOWN"
+simulated_range_cm = None
+simulated_range_at = None
 
 
 def connect_wifi():
@@ -58,8 +66,57 @@ def read_distance_cm():
     return round(distance, 1)
 
 
+def on_simulated_range(message):
+    """Accept a simulated distance from the robot application, opt-in only.
+
+    A synthetic reading can only make the robot more cautious: the loop takes the
+    smaller of the real and the simulated distance, and this never touches the
+    PIR or the emergency switch. Readings older than SIM_RANGE_MAX_AGE_MS are
+    dropped so a stopped application cannot pin the node at a fixed distance.
+    """
+    global simulated_range_cm, simulated_range_at
+    if not USE_SIMULATED_RANGE:
+        return
+    try:
+        payload = ujson.loads(message)
+        if payload.get("schema") != "roboroute.sim_range.v1":
+            print("Rejected simulated range: schema")
+            return
+        value = payload.get("distance_cm")
+        if not isinstance(value, (int, float)) or isinstance(value, bool):
+            print("Rejected simulated range: type")
+            return
+        if value < SIM_RANGE_MIN_CM or value > SIM_RANGE_MAX_CM:
+            print("Rejected simulated range: range")
+            return
+        simulated_range_cm = float(value)
+        simulated_range_at = time.ticks_ms()
+        print("Simulated range accepted:", simulated_range_cm)
+    except Exception as exc:
+        print("Rejected simulated range:", exc)
+
+
+def effective_distance_cm():
+    """Real reading, tightened by a fresh simulated one; never loosened."""
+    global simulated_range_cm, simulated_range_at
+    real = read_distance_cm()
+    if simulated_range_cm is None or simulated_range_at is None:
+        return real
+    if time.ticks_diff(time.ticks_ms(), simulated_range_at) > SIM_RANGE_MAX_AGE_MS:
+        simulated_range_cm = None
+        simulated_range_at = None
+        return real
+    if real is None:
+        return simulated_range_cm
+    return min(real, simulated_range_cm)
+
+
 def on_command(topic, message):
     global last_command_state
+    topic_text = topic.decode() if isinstance(topic, bytes) else str(topic)
+    if topic_text.endswith(SIM_RANGE_SUFFIX):
+        on_simulated_range(message)
+        return
     try:
         data = ujson.loads(message)
         if data.get("schema") != "roboroute.command.v1" or data.get("node_id") != NODE_ID:
@@ -83,12 +140,13 @@ def main():
     client.set_callback(on_command)
     client.connect()
     client.subscribe((TOPIC_PREFIX + "/nodes/zone_a/command").encode())
+    client.subscribe((TOPIC_PREFIX + SIM_RANGE_SUFFIX).encode())
     telemetry_topic = (TOPIC_PREFIX + "/nodes/zone_a/telemetry").encode()
     print("Node A online; telemetry interval=1s")
     while True:
         try:
             client.check_msg()
-            distance = read_distance_cm()
+            distance = effective_distance_cm()
             presence = bool(PIR.value())
             emergency = not bool(EMERGENCY.value())
             seq += 1
@@ -111,6 +169,7 @@ def main():
                 client.connect()
                 client.set_callback(on_command)
                 client.subscribe((TOPIC_PREFIX + "/nodes/zone_a/command").encode())
+                client.subscribe((TOPIC_PREFIX + SIM_RANGE_SUFFIX).encode())
             except Exception as reconnect_error:
                 print("MQTT reconnect failed:", reconnect_error)
                 time.sleep(3)

@@ -22,7 +22,13 @@ STATUS_LED = Pin(25, Pin.OUT)
 ALARM_LED = Pin(26, Pin.OUT)
 BUZZER = Pin(27, Pin.OUT)
 
+SIM_SURFACE_SUFFIX = "/nodes/zone_b/simulated_surface"
+USE_SIMULATED_SURFACE = True
+SIM_SURFACE_MAX_AGE_MS = 3000
+
 seq = 0
+simulated_grip_pct = None
+simulated_grip_at = None
 
 
 def connect_wifi():
@@ -38,7 +44,49 @@ def connect_wifi():
     print("Wi-Fi connected", wlan.ifconfig())
 
 
+def on_simulated_surface(message):
+    """Accept a simulated traction reading, opt-in only.
+
+    The surface can only get worse: the loop reports the smaller of the measured
+    potentiometer value and the simulated one. The landing switch is read from
+    its own pin and is never touched here, so a synthetic reading can never clear
+    a real landing hazard.
+    """
+    global simulated_grip_pct, simulated_grip_at
+    if not USE_SIMULATED_SURFACE:
+        return
+    try:
+        payload = ujson.loads(message)
+        if payload.get("schema") != "roboroute.sim_surface.v1":
+            print("Rejected simulated surface: schema")
+            return
+        value = payload.get("grip_pct")
+        if not isinstance(value, (int, float)) or isinstance(value, bool) or value < 0 or value > 100:
+            print("Rejected simulated surface: range")
+            return
+        simulated_grip_pct = float(value)
+        simulated_grip_at = time.ticks_ms()
+        print("Simulated surface accepted:", simulated_grip_pct)
+    except Exception as exc:
+        print("Rejected simulated surface:", exc)
+
+
+def effective_grip_pct(measured):
+    global simulated_grip_pct, simulated_grip_at
+    if simulated_grip_pct is None or simulated_grip_at is None:
+        return measured
+    if time.ticks_diff(time.ticks_ms(), simulated_grip_at) > SIM_SURFACE_MAX_AGE_MS:
+        simulated_grip_pct = None
+        simulated_grip_at = None
+        return measured
+    return min(measured, int(round(simulated_grip_pct)))
+
+
 def on_command(topic, message):
+    topic_text = topic.decode() if isinstance(topic, bytes) else str(topic)
+    if topic_text.endswith(SIM_SURFACE_SUFFIX):
+        on_simulated_surface(message)
+        return
     try:
         data = ujson.loads(message)
         if data.get("schema") != "roboroute.command.v1" or data.get("node_id") != NODE_ID:
@@ -61,13 +109,14 @@ def main():
     client.set_callback(on_command)
     client.connect()
     client.subscribe((TOPIC_PREFIX + "/nodes/zone_b/command").encode())
+    client.subscribe((TOPIC_PREFIX + SIM_SURFACE_SUFFIX).encode())
     telemetry_topic = (TOPIC_PREFIX + "/nodes/zone_b/telemetry").encode()
     print("Node B online; turn potentiometer to vary simulated traction")
     while True:
         try:
             client.check_msg()
             raw = GRIP_POT.read()
-            grip_pct = int(max(0, min(100, raw * 100 / 4095)))
+            grip_pct = effective_grip_pct(int(max(0, min(100, raw * 100 / 4095))))
             landing_unsafe = not bool(LANDING_UNSAFE.value())
             seq += 1
             payload = {
@@ -88,6 +137,7 @@ def main():
                 client.connect()
                 client.set_callback(on_command)
                 client.subscribe((TOPIC_PREFIX + "/nodes/zone_b/command").encode())
+                client.subscribe((TOPIC_PREFIX + SIM_SURFACE_SUFFIX).encode())
             except Exception as reconnect_error:
                 print("MQTT reconnect failed:", reconnect_error)
                 time.sleep(3)
