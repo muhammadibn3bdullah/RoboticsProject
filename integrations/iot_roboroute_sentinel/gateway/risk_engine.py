@@ -8,6 +8,19 @@ def _is_number(value):
     return isinstance(value, (int, float)) and not isinstance(value, bool)
 
 
+def _is_token_char(char):
+    """True for an ASCII letter, digit, dash or underscore.
+
+    MicroPython strings have no alnum predicate, so the test is written out
+    explicitly instead of calling one. CPython's equivalent is Unicode-aware and
+    would also accept letters and digits from other scripts; this version
+    accepts ASCII only. Session ids are built from a hex device id plus a boot
+    counter, so the stricter set is the intended one.
+    """
+    return ("a" <= char <= "z") or ("A" <= char <= "Z") \
+        or ("0" <= char <= "9") or char == "-" or char == "_"
+
+
 def validate_telemetry(expected_node, payload):
     if not isinstance(payload, dict):
         raise ValueError("payload must be an object")
@@ -19,9 +32,11 @@ def validate_telemetry(expected_node, payload):
     if not isinstance(sequence, int) or isinstance(sequence, bool) or sequence < 1:
         raise ValueError("invalid sequence")
     session_id = payload.get("session_id")
-    if not isinstance(session_id, str) or not session_id or len(session_id) > 64 or not all(
-            char.isalnum() or char in "-_" for char in session_id):
+    if not isinstance(session_id, str) or not session_id or len(session_id) > 64:
         raise ValueError("invalid node session identifier")
+    for char in session_id:
+        if not _is_token_char(char):
+            raise ValueError("invalid node session identifier")
 
     if expected_node == "zone_a":
         distance = payload.get("distance_cm")

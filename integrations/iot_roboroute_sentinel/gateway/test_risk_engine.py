@@ -1,3 +1,4 @@
+import pathlib
 import unittest
 
 from risk_engine import (
@@ -81,6 +82,42 @@ class RoboRouteRiskEngineTests(unittest.TestCase):
                    "distance_cm": 40, "presence": False, "emergency": False}
         with self.assertRaises(ValueError):
             validate_telemetry("zone_a", payload)
+
+    def test_accepts_the_session_ids_the_firmware_generates(self):
+        # ubinascii.hexlify(unique_id()) + "-" + ticks_ms(), the real format.
+        for session_id in ("240ac4000110-4828", "6e6f64655f61-80367", "A_z-9", "a" * 64):
+            payload = {"schema": "roboroute.telemetry.v1", "node_id": "zone_b", "session_id": session_id,
+                       "seq": 1, "grip_pct": 80, "landing_unsafe": False}
+            self.assertTrue(validate_telemetry("zone_b", payload))
+
+    def test_rejects_session_ids_with_characters_outside_the_token_set(self):
+        for session_id in ("", "a" * 65, "with space", "a/b", "a.b", "a:b", "a,b", "a+b", "sess\nion"):
+            payload = {"schema": "roboroute.telemetry.v1", "node_id": "zone_b", "session_id": session_id,
+                       "seq": 1, "grip_pct": 80, "landing_unsafe": False}
+            with self.assertRaises(ValueError, msg="accepted %r" % (session_id,)):
+                validate_telemetry("zone_b", payload)
+
+    def test_session_id_check_does_not_use_unicode_aware_str_methods(self):
+        # MicroPython has no str.isalnum(), so the validator must not rely on it.
+        # These two characters pass CPython's isalnum() and must be rejected here,
+        # which also proves the explicit ASCII path is the one running.
+        for session_id in ("sess\u00e9ion", "sess\u0663ion"):
+            payload = {"schema": "roboroute.telemetry.v1", "node_id": "zone_b", "session_id": session_id,
+                       "seq": 1, "grip_pct": 80, "landing_unsafe": False}
+            with self.assertRaises(ValueError, msg="accepted %r" % (session_id,)):
+                validate_telemetry("zone_b", payload)
+
+    def test_firmware_sources_avoid_str_methods_micropython_lacks(self):
+        # Regression guard: these ran fine on CPython and failed on the ESP32.
+        forbidden = (".isalnum(", ".casefold(", ".title(", ".capitalize(", ".zfill(",
+                     ".removeprefix(", ".removesuffix(", ".ljust(", ".rjust(", ".center(")
+        here = pathlib.Path(__file__).resolve().parent
+        sources = [here / "risk_engine.py", here / "main.py",
+                   here.parent / "node_obstacle" / "main.py", here.parent / "node_surface" / "main.py"]
+        for source in sources:
+            text = source.read_text(encoding="utf-8")
+            for token in forbidden:
+                self.assertNotIn(token, text, "%s uses %s, which MicroPython does not provide" % (source.name, token))
 
 
 if __name__ == "__main__":
