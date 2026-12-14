@@ -1739,13 +1739,15 @@ function handleMqttMessage(topic, rawPayload) {
           // zone the Gateway still calls UNKNOWN keeps the robot stopped.
           updateStatus('HOLDING · WAITING FOR THE GATEWAY TO ANSWER THIS NODE', 'active')
         } else if (pending && effectiveIotMode() !== 'PAUSE' && hasFreshGatewayRiskMap()) {
-          // The node answered. Rebuild the route from the Gateway's map and resume from
+          // A fresh map for this zone arrived. That is not a proven acknowledgment of our
+          // request, so the route is rebuilt and the wording says so; motion stays with
+          // the operator. Rebuild the route from the Gateway's map and resume from
           // where the robot stopped. PAUSE and a stale map keep the hold latched.
           state.pendingHazard = null
           state.awaitingGatewayHazard = false
           // Recalculate the route, never restart the motors: after a safety stop the
           // robot moves again only when the operator presses EXECUTE TRAJECTORY.
-          replanFromRobot(performance.now(), 'ROUTE RE-CALCULATED AFTER THE GATEWAY ANSWER · PRESS PLAN NAVIGATION TO CONTINUE')
+          replanFromRobot(performance.now(), 'ROUTE RE-CALCULATED · ACKNOWLEDGMENT UNCONFIRMED (FRESH MAP ONLY) · PRESS PLAN NAVIGATION TO CONTINUE')
           ui.simulate.disabled = true
         } else if (state.running && effectiveIotMode() !== 'PAUSE') {
           // A live map change while driving is a hazard report from the IoT layer:

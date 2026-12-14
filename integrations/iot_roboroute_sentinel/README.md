@@ -174,3 +174,14 @@ Two limits to state plainly in any report or demo:
 2. The simulated surface mapping (ROUGH -> 30 %, MUD -> 10 %) is a demo mapping of the
    grid's cost multipliers, not measured traction. It is not a hardware safety claim.
    The landing switch is not driven by the application at all.
+
+### Acknowledgment is unconfirmed
+
+The beacons do not echo a request identifier through the Gateway, so the application
+cannot prove that a specific simulated reading was accepted. After an edit it waits for a
+fresh risk map that names the edited zone, and then only recalculates the route, with the
+status reading "ACKNOWLEDGMENT UNCONFIRMED (FRESH MAP ONLY)". Motion is never resumed
+automatically: the operator presses PLAN NAVIGATION and then EXECUTE. A beacon that
+rejected a malformed payload and a beacon that reported no hazard are indistinguishable
+to the application, which is why the confirmation is stated as unconfirmed rather than
+assumed.
