@@ -1224,7 +1224,7 @@ function animateControlledRobot(timestamp) {
   state.robotPosition = nextPosition
   state.robotHeading = nextHeading
   updateKinematics(nextHeading, targetHeading, linearVelocity, angularVelocity)
-  ui.inject.disabled = path.length < 3
+  updateInjectAvailability(path)
   maybeAutoScan(timestamp)
   draw()
   state.animationFrame = requestAnimationFrame(animateRobot)
@@ -1268,7 +1268,7 @@ function animateRobot(timestamp) {
     z: (current.z ?? 1) + ((next.z ?? 1) - (current.z ?? 1)) * fraction
   }
   updateKinematics(state.robotHeading, targetHeading)
-  ui.inject.disabled = path.length < 3
+  updateInjectAvailability(path)
   maybeAutoScan(timestamp)
   draw()
   state.animationFrame = requestAnimationFrame(animateRobot)
@@ -1286,7 +1286,7 @@ function stopAnimation() {
   draw()
 }
 
-function replanFromRobot(timestamp = performance.now()) {
+function replanFromRobot(timestamp = performance.now(), statusMessage = 'LOCAL SENSOR ALERT · GLOBAL ROUTE UPDATED') {
   const current = state.robotPosition ?? start
   const snapped = { x: Math.max(0, Math.min(columns - 1, Math.round(current.x))), y: Math.max(0, Math.min(rows - 1, Math.round(current.y))) }
   const result = state.vehicle === 'drone'
@@ -1316,46 +1316,124 @@ function replanFromRobot(timestamp = performance.now()) {
   state.lastControlTimestamp = timestamp
   state.controlPathIndex = 0
   state.controllerMemory = { integral: 0, previousError: 0 }
-  updateStatus('LOCAL SENSOR ALERT · GLOBAL ROUTE UPDATED', 'success')
+  updateStatus(statusMessage, 'success')
   draw()
 }
 
-function injectObstacle() {
-  if (!state.running || state.simPath.length < 3) return
-  const current = state.robotPosition ?? start
+const ALERT_LOOKAHEAD_CELLS = 1.0
+
+function nearestRouteIndex(path, current) {
   let nearestIndex = 0
   let nearestDistance = Infinity
-  state.simPath.forEach((point, index) => {
+  path.forEach((point, index) => {
     const distance = Math.hypot(point.x - current.x, point.y - current.y, (point.z ?? 1) - (current.z ?? 1))
     if (distance < nearestDistance) {
       nearestDistance = distance
       nearestIndex = index
     }
   })
-  let travelled = 0
-  let next = state.simPath[nearestIndex]
-  for (let index = nearestIndex + 1; index < state.simPath.length; index += 1) {
-    const previous = state.simPath[index - 1]
-    const point = state.simPath[index]
-    travelled += Math.hypot(point.x - previous.x, point.y - previous.y, (point.z ?? 1) - (previous.z ?? 1))
-    next = point
-    if (travelled >= 2.5) break
+  return nearestIndex
+}
+
+function remainingRouteLength(path = state.simPath, current = state.robotPosition ?? start) {
+  if (!path || path.length < 2) return 0
+  let total = 0
+  for (let index = nearestRouteIndex(path, current) + 1; index < path.length; index += 1) {
+    const previous = path[index - 1]
+    const point = path[index]
+    total += Math.hypot(point.x - previous.x, point.y - previous.y, (point.z ?? 1) - (previous.z ?? 1))
   }
-  const target = { x: Math.round(next.x), y: Math.round(next.y), z: next.z ?? 1 }
-  const key = keyOf(target)
-  if (key === keyOf(start) || key === keyOf(goal) || walls.has(key)) return
-  const distanceToDetection = Math.hypot(target.x - current.x, target.y - current.y, target.z - (current.z ?? 1))
-  if (distanceToDetection > state.sensorRange + 1) {
-    updateStatus('OBSTACLE OUTSIDE LOCAL SENSOR HORIZON', 'error')
+  return total
+}
+
+function updateInjectAvailability(path = state.simPath) {
+  ui.inject.disabled = !state.running || remainingRouteLength(path) < ALERT_LOOKAHEAD_CELLS
+}
+
+function alertCellIsFree(x, y) {
+  const key = `${x},${y}`
+  return x >= 0 && y >= 0 && x < columns && y < rows && !walls.has(key) && key !== keyOf(start) && key !== keyOf(goal)
+}
+
+// Walk the remaining route (sampling along each segment, not only at the waypoints),
+// then widen outward from it, and return the first free cell inside the local sensor
+// horizon. Returns null when nothing can be injected.
+function pickAlertCell(path, current) {
+  const range = state.sensorRange
+  const nearestIndex = nearestRouteIndex(path, current)
+  const ahead = []
+  const seen = new Set()
+  let travelled = 0
+  for (let index = nearestIndex; index < path.length - 1; index += 1) {
+    const from = path[index]
+    const to = path[index + 1]
+    const segment = Math.hypot(to.x - from.x, to.y - from.y, (to.z ?? 1) - (from.z ?? 1))
+    const steps = Math.max(1, Math.ceil(segment / 0.4))
+    for (let step = 1; step <= steps; step += 1) {
+      const fraction = step / steps
+      const x = Math.round(from.x + (to.x - from.x) * fraction)
+      const y = Math.round(from.y + (to.y - from.y) * fraction)
+      const z = (from.z ?? 1) + ((to.z ?? 1) - (from.z ?? 1)) * fraction
+      const key = `${x},${y}`
+      if (seen.has(key)) continue
+      seen.add(key)
+      ahead.push({
+        x,
+        y,
+        z,
+        routeDistance: travelled + segment * fraction,
+        detectionDistance: Math.hypot(x - current.x, y - current.y, z - (current.z ?? 1))
+      })
+    }
+    travelled += segment
+  }
+  for (const cell of ahead) {
+    if (cell.detectionDistance < ALERT_LOOKAHEAD_CELLS || cell.detectionDistance > range) continue
+    if (!alertCellIsFree(cell.x, cell.y)) continue
+    return cell
+  }
+  for (const anchor of ahead) {
+    if (anchor.detectionDistance > range + 1) continue
+    for (let radius = 1; radius <= 3; radius += 1) {
+      for (let dx = -radius; dx <= radius; dx += 1) {
+        for (let dy = -radius; dy <= radius; dy += 1) {
+          if (Math.max(Math.abs(dx), Math.abs(dy)) !== radius) continue
+          const x = anchor.x + dx
+          const y = anchor.y + dy
+          if (!alertCellIsFree(x, y)) continue
+          const detectionDistance = Math.hypot(x - current.x, y - current.y, anchor.z - (current.z ?? 1))
+          if (detectionDistance < ALERT_LOOKAHEAD_CELLS || detectionDistance > range) continue
+          return { x, y, z: anchor.z, routeDistance: anchor.routeDistance, detectionDistance }
+        }
+      }
+    }
+  }
+  return null
+}
+
+function injectObstacle() {
+  if (!state.running) {
+    updateStatus('RANGE ALERT IGNORED · NO TRAJECTORY RUNNING', 'error')
     return
   }
+  const path = state.simPath
+  if (!path || path.length < 2 || remainingRouteLength(path) < ALERT_LOOKAHEAD_CELLS) {
+    updateStatus('RANGE ALERT IGNORED · NO ROUTE LEFT AHEAD', 'error')
+    return
+  }
+  const current = state.robotPosition ?? start
+  const target = pickAlertCell(path, current)
+  if (!target) {
+    updateStatus('RANGE ALERT IGNORED · NO FREE CELL IN SENSOR RANGE', 'error')
+    return
+  }
+  const key = `${target.x},${target.y}`
   walls.add(key)
   wallHeights.set(key, state.vehicle === 'drone' ? Math.min(6, Math.max(state.wallHeight, Math.ceil((current.z ?? 1) + 1))) : state.wallHeight)
   terrain.delete(key)
   state.replanCount += 1
   ui.replanCount.textContent = `RE-PLANS ${state.replanCount}`
-  updateStatus('LOCAL RANGE SENSOR · OBSTACLE DETECTED', 'active')
-  replanFromRobot()
+  replanFromRobot(performance.now(), 'LOCAL RANGE SENSOR · OBSTACLE DETECTED')
 }
 
 function generateRandomMap() {
