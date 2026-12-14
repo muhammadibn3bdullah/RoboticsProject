@@ -58,3 +58,21 @@ test('a fresh UNKNOWN zone still blocks planning', () => {
   assert.equal(riskMapIncomplete([]), false, 'an empty zone list is a valid all-clear map')
   assert.equal(riskMapIncomplete(undefined), true, 'no map at all is not usable')
 })
+
+test('an unrelated fresh update cannot be mistaken for an answer', () => {
+  const pending = { zone: 'zone_a', sentAt: 5000 }
+  assert.equal(hazardHoldAnswered(pending, [{ id: 'zone_b', state: 'BLOCKED' }], 9000), false)
+})
+
+test('a same-result acknowledgment still counts as the node answering', () => {
+  const pending = { zone: 'zone_a', sentAt: 5000 }
+  assert.equal(hazardHoldAnswered(pending, [{ id: 'zone_a', state: 'CLEAR' }], 6000), true)
+})
+
+test('a missing acknowledgment keeps the hold', () => {
+  const pending = { zone: 'zone_a', sentAt: 5000 }
+  assert.equal(hazardHoldAnswered(pending, [], 9000), false, 'no zones at all')
+  assert.equal(hazardHoldAnswered(pending, [{ id: 'zone_a', state: 'UNKNOWN' }], 9000), false, 'still unknown')
+  assert.equal(hazardHoldAnswered(pending, [{ id: 'zone_a', state: 'CLEAR' }], 4000), false, 'older than the request')
+  assert.equal(hazardHoldAnswered(pending, [{ id: 'zone_a', state: 'CLEAR' }], null), false, 'no arrival time')
+})

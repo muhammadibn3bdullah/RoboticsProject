@@ -149,3 +149,28 @@ with a dedicated border router, while the gateway remains the MQTT bridge.
 Do not claim tests as passed until the corresponding Wokwi projects have been run and
 actual results recorded. This repository includes offline unit tests for the gateway
 logic, but it does not create public Wokwi projects or their share URLs.
+
+## Simulation input, and what this broker is not
+
+The two beacons accept an optional simulated reading so the application can drive them
+during a demo:
+
+- Node A: `<prefix>/nodes/zone_a/simulated_range`, schema `roboroute.sim_range.v1`,
+  `distance_cm` 2-400, held for 3 s, then `min(real, simulated)` is reported.
+- Node B: `<prefix>/nodes/zone_b/simulated_surface`, schema `roboroute.sim_surface.v1`,
+  `grip_pct` 0-100, held for 3 s, then `min(measured, simulated)` is reported.
+
+A simulated reading can only make a zone more restrictive. The PIR input, the emergency
+switch and the landing switch are read from their own pins and are never affected by a
+simulated message. The app sends these only when the operator turns on the simulation
+toggle, and only while connected.
+
+Two limits to state plainly in any report or demo:
+
+1. `broker.emqx.io` is a public, unauthenticated broker. Anyone who guesses a topic can
+   publish to it. A unique topic prefix, schema and range validation, and rate limits
+   reduce the damage, but this broker is not a trusted control channel. A real
+   deployment needs a private broker with TLS, per-device credentials and ACLs.
+2. The simulated surface mapping (ROUGH -> 30 %, MUD -> 10 %) is a demo mapping of the
+   grid's cost multipliers, not measured traction. It is not a hardware safety claim.
+   The landing switch is not driven by the application at all.
