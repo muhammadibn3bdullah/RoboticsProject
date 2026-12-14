@@ -116,6 +116,7 @@ cp -a "$SOURCE/." "$DEST/"
 
 if [[ "$MODE" == "path" ]]; then
   rm -rf "$DEST/integrations"
+  rm -f "$DEST/WOKWI_LINKS_TO_FILL.txt"
   rm -f "$DEST/docs/WOKWI_DEMO_RUNBOOK_AR.md" "$DEST/docs/ROBOROUTE_SENTINEL_BRIEF.md" "$DEST/docs/RoboRoute_Sentinel_Custom_IoT_Proposal_AR.pdf" "$DEST/docs/RoboRoute_Sentinel_Custom_IoT_Proposal_AR.docx"
   if [[ -f "$DEST/docs/PATHFINDER_ONLY_README.md" ]]; then cp "$DEST/docs/PATHFINDER_ONLY_README.md" "$DEST/README.md"
   else echo "Warning: docs/PATHFINDER_ONLY_README.md is missing; README.md still describes the IoT edition." >&2; fi

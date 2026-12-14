@@ -81,6 +81,7 @@ try {
 
     if ($Mode -eq 'path') {
         Remove-Item -LiteralPath (Join-Path $Destination 'integrations') -Recurse -Force -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath (Join-Path $Destination 'WOKWI_LINKS_TO_FILL.txt') -Force -ErrorAction SilentlyContinue
         @(
             'WOKWI_DEMO_RUNBOOK_AR.md',
             'ROBOROUTE_SENTINEL_BRIEF.md',
