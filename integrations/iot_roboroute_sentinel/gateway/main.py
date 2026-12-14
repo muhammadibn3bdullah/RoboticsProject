@@ -3,7 +3,7 @@ import network
 import time
 import ujson
 import ubinascii
-from umqtt.simple import MQTTClient
+from simple import MQTTClient
 from machine import Pin, unique_id
 from risk_engine import validate_telemetry, evaluate_zone_a, evaluate_zone_b, build_outputs
 
@@ -114,8 +114,8 @@ def publish_node_command(client, node_id, state):
     if last_command_state[node_id] == state:
         return
     payload = {"schema": "roboroute.command.v1", "node_id": node_id, "state": state}
-    topic = TOPIC_PREFIX + "/nodes/" + node_id + "/command"
-    client.publish(topic, ujson.dumps(payload))
+    topic = (TOPIC_PREFIX + "/nodes/" + node_id + "/command").encode()
+    client.publish(topic, ujson.dumps(payload).encode())
     last_command_state[node_id] = state
 
 
@@ -145,8 +145,8 @@ def main():
                 CLEAR_LED.value(1 if decision["state"] == "CLEAR" else 0)
                 ALERT_LED.value(1 if decision["state"] in ("CAUTION", "BLOCKED") else 0)
                 BUZZER.value(1 if decision["state"] == "BLOCKED" else 0)
-                client.publish((TOPIC_PREFIX + "/gateway/risk_map").encode(), ujson.dumps(risk_map))
-                client.publish((TOPIC_PREFIX + "/gateway/decision").encode(), ujson.dumps(decision))
+                client.publish((TOPIC_PREFIX + "/gateway/risk_map").encode(), ujson.dumps(risk_map).encode())
+                client.publish((TOPIC_PREFIX + "/gateway/decision").encode(), ujson.dumps(decision).encode())
                 for zone in zones:
                     publish_node_command(client, zone["id"], zone["state"])
                 status = {
@@ -158,7 +158,7 @@ def main():
                     "seq": seq,
                     "session_id": SESSION_ID,
                 }
-                client.publish((TOPIC_PREFIX + "/gateway/status").encode(), ujson.dumps(status))
+                client.publish((TOPIC_PREFIX + "/gateway/status").encode(), ujson.dumps(status).encode())
                 print("DECISION", decision)
                 last_publish = now
             time.sleep_ms(40)

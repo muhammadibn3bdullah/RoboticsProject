@@ -10,10 +10,11 @@ platform-aware navigation constraints.
 
 Create **three separate public Wokwi ESP32 MicroPython projects** from the official
 [ESP32 MicroPython template](https://wokwi.com/projects/new/micropython-esp32). Copy
-`main.py` and `diagram.json` into each project. The Gateway also needs `risk_engine.py`.
-Wokwi automatically starts `main.py`; additional `.py` modules in the project can be
-imported normally. `umqtt.simple` is installed once in each simulated board through the
-MicroPython REPL (steps below).
+`main.py`, `diagram.json` and `simple.py` into each project. The Gateway also needs
+`risk_engine.py`. Wokwi automatically starts `main.py`; additional `.py` modules in the
+project can be imported normally. `simple.py` is a vendored copy of `umqtt.simple`
+(micropython-lib, MIT) kept in every folder so each project carries its MQTT client as a
+project file; nothing is installed in the MicroPython REPL.
 
 1. `node_obstacle/` - Node A, ultrasonic range + PIR + emergency switch.
 2. `node_surface/` - Node B, potentiometer (simulated surface grip) + unsafe-landing switch.
@@ -73,9 +74,9 @@ The risk zones are demonstration coordinates on the Pathfinder 28 x 18 grid: zon
 ## Wokwi import/run notes
 
 1. In Wokwi, create a new ESP32 MicroPython project for each folder.
-2. Copy `main.py` and `diagram.json` into each node project; copy `main.py`, `diagram.json`, and `risk_engine.py` into the Gateway project. Do not add `libraries.txt` to MicroPython projects.
-3. Start each board, press Ctrl+C in Serial Terminal, run `import mip; mip.install("umqtt.simple")`, then press Ctrl+D to restart. Repeat on all three boards.
-4. Keep `Wokwi-GUEST` Wi-Fi; update the team topic prefix and unique Client ID in each `main.py`. Check serial monitors for telemetry, accepted readings,
+2. Copy `main.py`, `diagram.json` and `simple.py` into each node project; copy `main.py`, `diagram.json`, `risk_engine.py` and `simple.py` into the Gateway project. Do not add `libraries.txt` to MicroPython projects.
+3. Nothing to install: `simple.py` is a project file, so pressing Start runs `main.py` directly. Wokwi rebuilds the board filesystem from the project files on every start, which is why the library is vendored instead of installed with `mip` in the REPL.
+4. Keep `Wokwi-GUEST` Wi-Fi; update the team topic prefix and unique Client ID in each `main.py`. Open the three projects in three separate browser windows, side by side: Wokwi pauses a simulation while its tab is inactive, so tabbed projects freeze the Gateway. Check serial monitors for telemetry, accepted readings,
    decisions, and actuator commands.
 5. Use the Wokwi HC-SR04 distance slider, PIR motion control and emergency button on Node A.
 6. Turn Node B's potentiometer and press LANDING UNSAFE.

@@ -4,7 +4,7 @@ import time
 import ujson
 import ubinascii
 from machine import Pin, ADC, unique_id
-from umqtt.simple import MQTTClient
+from simple import MQTTClient
 
 WIFI_SSID = "Wokwi-GUEST"
 WIFI_PASSWORD = ""
@@ -78,7 +78,7 @@ def main():
                 "grip_pct": grip_pct,
                 "landing_unsafe": landing_unsafe,
             }
-            client.publish(telemetry_topic, ujson.dumps(payload))
+            client.publish(telemetry_topic, ujson.dumps(payload).encode())
             print("TX", payload)
             time.sleep(1)
         except Exception as exc:
