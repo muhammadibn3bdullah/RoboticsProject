@@ -112,8 +112,14 @@ try {
                 if ($Mode -eq 'path') { npm test } else { npm run test:all }
                 if ($LASTEXITCODE -ne 0) { Write-Warning 'Some local tests failed. The browser application can still be launched for inspection.' }
             } finally { Pop-Location }
-        } else { Write-Host 'Node.js 20+ is optional for tests; it is not required to run the browser app.' }
-    } else { Write-Host 'Skipping tests. Node.js 20+ is optional for tests and is not required to run the browser app.' }
+        } else {
+            Write-Host 'Tests skipped: the installed Node.js is older than 20. The browser app does not need it.'
+            Write-Host '  To run the tests later: winget install --id OpenJS.NodeJS.LTS, then: npm run test:all'
+        }
+    } else {
+        Write-Host 'Tests skipped: Node.js 20+ and npm are needed for the test suite. The browser app does not need them.'
+        Write-Host '  To run the tests later: winget install --id OpenJS.NodeJS.LTS  (or https://nodejs.org/en/download), then: npm run test:all'
+    }
 
     $Port = 4173
     while ($Port -le 4193) {

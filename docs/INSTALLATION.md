@@ -71,6 +71,17 @@ Set-ExecutionPolicy -Scope Process Bypass
 
 Without arguments, each installer asks whether to install Pathfinder only or the complete project + IoT. You may pass the mode directly to skip the prompt.
 
+## Optional Node.js
+
+Node.js 20+ is only needed for the test suite; the app itself runs on Python 3 alone. The installers check for it and never install it silently. When it is missing or older than 20, the installer says so and prints the install command for the platform, then finishes the installation without tests.
+
+~~~bash
+sudo apt-get install -y nodejs npm     # Debian / Ubuntu
+sudo dnf install -y nodejs npm         # Fedora
+brew install node                      # macOS
+winget install --id OpenJS.NodeJS.LTS  # Windows
+~~~
+
 ## What needs a network connection
 
 | Step | Network needed | Detail |

@@ -136,8 +136,19 @@ if [[ "$SKIP_TESTS" -eq 0 ]] && command -v node >/dev/null 2>&1 && command -v np
   if (( NODE_MAJOR >= 20 )); then
     if [[ "$MODE" == "path" ]]; then (cd "$DEST" && npm test) || echo "Planner tests failed; see output above."
     else (cd "$DEST" && npm run test:all) || echo "Some policy tests failed; see output above."; fi
-  else echo "Node.js 20+ is optional for tests only."; fi
-else echo "Skipping tests. Node.js 20+ is optional and not required to run the browser app."; fi
+  else
+    echo "Tests skipped: the installed Node.js is older than 20. The browser app does not need it."
+    echo "  To run the tests later, install Node.js 20 or newer, then run: cd \"$DEST\" && npm run test:all"
+    echo "    Debian/Ubuntu: sudo apt-get install -y nodejs npm   (newer: https://nodejs.org/en/download)"
+    echo "    Fedora:        sudo dnf install -y nodejs npm"
+    echo "    Arch:          sudo pacman -S nodejs npm"
+    echo "    macOS:         brew install node"
+  fi
+else
+  echo "Tests skipped: Node.js 20+ and npm are needed for the test suite. The browser app does not need them."
+  echo "  To run the tests later, install Node.js 20 or newer from https://nodejs.org/en/download"
+  echo "  (macOS: brew install node), then run: cd \"$DEST\" && npm run test:all"
+fi
 
 PORT="$("$PYTHON" - <<'PY'
 import socket
