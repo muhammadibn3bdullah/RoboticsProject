@@ -1,0 +1,33 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { riskMapSignature, simulatedGripForTerrain } from '../src/integration/contracts.js'
+
+const zone = (over = {}) => ({
+  id: 'zone_a', state: 'CAUTION', x: 12, y: 5, radius_cells: 2, severity: 20,
+  ground_policy: 'PENALTY', drone_policy: 'PENALTY', reason: 'OBJECT_IN_NEAR_FIELD', ...over
+})
+
+test('a drifting sensor reading does not look like a new hazard', () => {
+  const a = riskMapSignature('AUTO', [zone({ severity: 20 })])
+  const b = riskMapSignature('AUTO', [zone({ severity: 23 })])
+  const c = riskMapSignature('AUTO', [zone({ severity: 24 })])
+  assert.equal(a, b)
+  assert.equal(b, c)
+})
+
+test('a real hazard change still changes the signature', () => {
+  const clear = riskMapSignature('AUTO', [zone({ state: 'CLEAR', ground_policy: 'CLEAR', severity: 0 })])
+  const blocked = riskMapSignature('AUTO', [zone({ state: 'BLOCKED', ground_policy: 'BLOCK', severity: 95 })])
+  const moved = riskMapSignature('AUTO', [zone({ x: 13 })])
+  const paused = riskMapSignature('PAUSE', [zone()])
+  assert.notEqual(clear, blocked)
+  assert.notEqual(clear, moved)
+  assert.notEqual(clear, paused)
+})
+
+test('simulated surface mapping is documented and total', () => {
+  assert.equal(simulatedGripForTerrain('mud'), 10)
+  assert.equal(simulatedGripForTerrain('rough'), 30)
+  assert.equal(simulatedGripForTerrain('wall'), null)
+  assert.equal(simulatedGripForTerrain(undefined), null)
+})

@@ -2,7 +2,7 @@ import { findPath, findDronePath } from './pathfinding.js'
 import { pidControlStep, chooseMpcControl, wrapAngle } from './control.js'
 import { simulateSensorScan } from './perception.js'
 import { MqttWebSocketClient } from './integration/mqtt_ws.js'
-import { buildMetricMission, buildRiskNavigationLayers, isGatewayRiskMapFresh, isPublishIntervalElapsed, normalizeRiskMap, validateOperatorCommand, validateTopicPrefix } from './integration/contracts.js'
+import { buildMetricMission, buildRiskNavigationLayers, isGatewayRiskMapFresh, isPublishIntervalElapsed, normalizeRiskMap, riskMapSignature, simulatedGripForTerrain, validateOperatorCommand, validateTopicPrefix } from './integration/contracts.js'
 
 const columns = 28
 const rows = 18
@@ -128,6 +128,7 @@ const state = {
   mqttLastMissionAt: 0,
   mqttLastSimRangeAt: 0,
   mqttLastSimSurfaceAt: 0,
+  awaitingGatewayHazard: false,
   iotRiskZones: [],
   iotRiskMode: 'AUTO',
   iotRiskReceivedAt: 0,
@@ -224,7 +225,6 @@ const ui = {
   iotRiskZonesList: document.querySelector('#iotRiskZonesList'),
   applyIotRiskMap: document.querySelector('#applyIotRiskMapButton'),
   simRange: document.querySelector('#simRangeToggle'),
-  simSurface: document.querySelector('#simSurfaceButton'),
   mapResolution: document.querySelector('#mapResolution'),
   altitudeScale: document.querySelector('#altitudeScale'),
   originEast: document.querySelector('#originEast'),
@@ -835,14 +835,17 @@ function applyCell(x, y) {
     terrain.set(key, 4)
   }
   if (state.running && (state.mode === 'wall' || state.mode === 'rough' || state.mode === 'mud')) {
-    // The map changed under a robot that is already moving: keep the run, re-plan
-    // from where it actually is, and let the matching beacon see the reading. If no
-    // route survives the edit the re-plan stops the robot instead of driving blind.
+    // The map changed under a moving robot. Stop where it is, send the reading to
+    // the matching beacon, and wait for the Gateway: the route is only rebuilt from
+    // the Gateway's risk map, never locally, and the robot never drives through a
+    // wall it has just been given.
     draw()
-    state.replanCount += 1
-    ui.replanCount.textContent = `RE-PLANS ${state.replanCount}`
     const robot = state.robotPosition ?? start
-    replanFromRobot(performance.now(), state.mode === 'wall' ? 'MAP EDIT · OBSTACLE ADDED' : 'MAP EDIT · TERRAIN CHANGED')
+    state.awaitingGatewayHazard = true
+    stopAnimation()
+    updateStatus(state.mode === 'wall'
+      ? 'OBSTACLE ADDED · HOLDING FOR GATEWAY DECISION'
+      : 'GROUND CHANGED · HOLDING FOR GATEWAY DECISION', 'active')
     if (state.mode === 'wall') publishSimulatedRange(robot, { x, y })
     else publishSimulatedSurface()
     return
@@ -1477,13 +1480,8 @@ function publishSimulatedRange(robot, cell) {
   }
 }
 
-// Demo mapping only: the grid has ROUGH and MUD terrain but no measured traction
-// values, so these two numbers are a design choice that needs confirming before
-// anyone treats them as calibrated. They are deliberately conservative: MUD sits
-// under the Gateway's critical-traction cut-off, ROUGH under its caution threshold.
-const SIM_SURFACE_GRIP = { mud: 10, rough: 30 }
-
 function publishSimulatedSurface() {
+  if (!ui.simRange?.checked) return
   const client = state.mqttClient
   if (!client?.connected || !state.mqttPrefix) return
   const now = Date.now()
@@ -1494,9 +1492,8 @@ function publishSimulatedSurface() {
     for (let dx = -2; dx <= 2; dx += 1) {
       const key = `${Math.round(robot.x) + dx},${Math.round(robot.y) + dy}`
       const kind = terrain.get(key)
-      if (kind && SIM_SURFACE_GRIP[kind] !== undefined) {
-        if (worst === null || SIM_SURFACE_GRIP[kind] < worst.grip) worst = { kind, grip: SIM_SURFACE_GRIP[kind] }
-      }
+      const grip = simulatedGripForTerrain(kind)
+      if (grip !== null && (worst === null || grip < worst.grip)) worst = { kind, grip }
     }
   }
   if (!worst) {
@@ -1613,13 +1610,11 @@ function setMqttState(kind, message) {
   if (kind === 'connected') {
     ui.mqttConnect.disabled = true
     ui.mqttDisconnect.disabled = false
-    if (ui.simSurface) ui.simSurface.disabled = false
     ui.sendCommand.disabled = false
     ui.sendMission.disabled = !state.result?.found || !hasFreshGatewayRiskMap() || effectiveIotMode() === 'PAUSE'
   } else {
     ui.mqttConnect.disabled = false
     ui.mqttDisconnect.disabled = true
-    if (ui.simSurface) ui.simSurface.disabled = true
     ui.sendCommand.disabled = true
     ui.sendMission.disabled = true
   }
@@ -1693,7 +1688,7 @@ function handleMqttMessage(topic, rawPayload) {
       }
       if (normalized.seq <= state.iotRiskSeq) return
       const previousMode = effectiveIotMode()
-      const signature = JSON.stringify({ mode: normalized.mode, zones: normalized.zones })
+      const signature = riskMapSignature(normalized.mode, normalized.zones)
       const changed = signature !== state.iotRiskSignature
       state.iotRiskSeq = normalized.seq
       state.iotRiskZones = normalized.zones
@@ -1706,7 +1701,14 @@ function handleMqttMessage(topic, rawPayload) {
       if (previousMode === 'PAUSE' && normalized.mode !== 'PAUSE') updateStatus('GATEWAY RESUMED · RE-PLAN BEFORE EXECUTION', 'active')
       ui.sendMission.disabled = !state.result?.found || !state.mqttClient?.connected || !hasFreshGatewayRiskMap() || effectiveIotMode() === 'PAUSE'
       if (changed && state.result?.found) {
-        if (state.running && effectiveIotMode() !== 'PAUSE') {
+        if (state.awaitingGatewayHazard && effectiveIotMode() !== 'PAUSE' && hasFreshGatewayRiskMap()) {
+          // The hold was a hazard report we sent to a beacon. The Gateway has now
+          // answered, so rebuild the route from its map and resume from where the
+          // robot stopped. PAUSE and a stale map keep the hold latched.
+          state.awaitingGatewayHazard = false
+          replanFromRobot(performance.now(), 'IOT RISK MAP CHANGED · ROUTE RE-PLANNED AUTOMATICALLY')
+          if (state.result?.found && !state.running) simulate()
+        } else if (state.running && effectiveIotMode() !== 'PAUSE') {
           // A live map change while driving is a hazard report from the IoT layer:
           // re-plan from the robot's current pose instead of stopping and waiting
           // for a button press.
@@ -1715,6 +1717,7 @@ function handleMqttMessage(topic, rawPayload) {
           replanFromRobot(performance.now(), 'IOT RISK MAP CHANGED · ROUTE RE-PLANNED AUTOMATICALLY')
         } else {
           if (state.running) stopAnimation()
+          state.awaitingGatewayHazard = false
           clearResult()
           updateStatus(state.running ? 'GATEWAY PAUSE · NAVIGATION STOPPED' : 'IOT RISK MAP CHANGED · RE-PLAN TO APPLY NEW ZONES', 'active')
         }
@@ -1873,7 +1876,6 @@ ui.mqttConnect.addEventListener('click', connectMqtt)
 ui.mqttDisconnect.addEventListener('click', disconnectMqtt)
 ui.sendMission.addEventListener('click', publishMetricMission)
 ui.sendCommand.addEventListener('click', sendGatewayCommand)
-ui.simSurface?.addEventListener('click', publishSimulatedSurface)
 ui.applyIotRiskMap.addEventListener('click', () => {
   if (!state.iotRiskZones.length) return
   search()

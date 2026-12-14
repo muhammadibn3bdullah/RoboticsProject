@@ -176,3 +176,38 @@ export function validateOperatorCommand(value) {
   if (command === 'set_grip_threshold' && (!Number.isFinite(Number(value.value)) || Number(value.value) < 10 || Number(value.value) > 80)) throw new Error('Grip threshold must be 10–80%')
   return encoded
 }
+
+// Simulation-only material mapping for the Node B surface beacon. The grid stores
+// terrain as cost multipliers (ROUGH x2, MUD x4); nothing in the project measures
+// traction, so these two numbers are a documented demo mapping that must be
+// confirmed before anyone treats them as calibrated. They are conservative:
+// MUD sits under the Gateway's critical-traction cut-off, ROUGH under its caution
+// threshold.
+export const SIM_SURFACE_GRIP = { mud: 10, rough: 30 }
+
+export function simulatedGripForTerrain(kind) {
+  const value = SIM_SURFACE_GRIP[String(kind ?? '')]
+  return value === undefined ? null : value
+}
+
+// Stable projection of a Gateway risk map. Sensor readings drift by a centimetre
+// between frames, which moves severity slightly; comparing the raw zone objects
+// would treat that drift as a new hazard and throw away the operator's plan on
+// every message. State, geometry, policies and a coarse severity band still change
+// when a real hazard appears.
+export function riskMapSignature(mode, zones) {
+  return JSON.stringify({
+    mode: String(mode ?? 'AUTO'),
+    zones: (zones ?? []).map(zone => ({
+      id: String(zone?.id ?? ''),
+      state: String(zone?.state ?? ''),
+      x: Number(zone?.x ?? 0),
+      y: Number(zone?.y ?? 0),
+      radius: Number(zone?.radius_cells ?? 0),
+      ground: String(zone?.ground_policy ?? ''),
+      drone: String(zone?.drone_policy ?? ''),
+      reason: String(zone?.reason ?? ''),
+      severityBand: Math.round(Number(zone?.severity ?? 0) / 10) * 10
+    }))
+  })
+}
