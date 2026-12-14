@@ -33,7 +33,7 @@ function setWorldView(view) {
   const is3d = activeWorldView === '3d'
   sceneMount.hidden = !is3d
   canvas.hidden = is3d
-  sceneFallback.hidden = true
+  sceneFallback.hidden = Boolean(scene3d)
   document.querySelectorAll('[data-view]').forEach(button => {
     const selected = button.dataset.view === activeWorldView
     button.classList.toggle('active', selected)
