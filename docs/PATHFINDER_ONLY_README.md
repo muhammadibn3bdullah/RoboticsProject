@@ -21,10 +21,10 @@ from static files in a browser tab.
 
 - Python 3 (or any static file server) to serve the folder.
 - Node.js 20 or later, only if you want to run the test suite.
-- A browser with WebGL and internet access. Three.js `0.187.0`, OrbitControls and
-  RoomEnvironment load from jsDelivr as ES modules through the import map in
-  `index.html`. Without internet access, or if WebGL fails, the app falls back to the
-  2D grid and shows the reason above the canvas; planning still works.
+- A browser with WebGL. Three.js `0.187.0`, OrbitControls and RoomEnvironment are
+  bundled in `vendor/three/` and loaded through the import map in `index.html`, so no
+  internet connection is needed. If WebGL fails, the app falls back to the 2D grid and
+  shows the reason above the canvas; planning still works.
 
 No package installation is needed.
 
