@@ -71,6 +71,28 @@ Set-ExecutionPolicy -Scope Process Bypass
 
 Without arguments, each installer asks whether to install Pathfinder only or the complete project + IoT. You may pass the mode directly to skip the prompt.
 
+## What needs a network connection
+
+| Step | Network needed | Detail |
+|---|---|---|
+| Downloading the installer or the project archive | Yes, once | The installer fetches the repository zip from `codeload.github.com` |
+| Installing Python 3.10+, curl or ca-certificates when missing | Yes | Through apt, dnf, pacman or zypper on Linux, Homebrew on macOS, winget on Windows |
+| Running the browser app | No | Three.js is bundled in `vendor/three/`, so the 3D view works offline. The only remaining request is the Google Fonts stylesheet, and the page falls back to system fonts |
+| Running the test suite | No | The JavaScript, Gateway, Ground and PX4 suites are offline |
+| `npm run sim:iot` | Yes | It talks to the public broker `broker.emqx.io` |
+| Creating Wokwi projects, running ROS 2 / Gazebo / PX4 | Yes, separate | Not automated by the installer |
+
+## What the installer checks and what it installs
+
+| Item | Behaviour |
+|---|---|
+| Python 3.10+ | Checked. Installed through the system package manager (Linux), Homebrew (macOS) or winget (Windows) when missing or too old |
+| `curl` and `ca-certificates` (Linux) | Checked and installed when missing |
+| Node.js 20+ and npm | Checked only. Never installed; when absent, the tests are skipped and the app still runs |
+| Project files | Downloaded, extracted, and checked for `index.html` before copying |
+| Port | The first free port between 4173 and 4193, bound to 127.0.0.1 only |
+| Wokwi cloud projects, ROS 2, Gazebo, Nav2, PX4, AirSim | Not installed and not created |
+
 ## Runtime, tests and shutdown
 
 Python 3.10+ runs the static localhost server. Node.js 20+ is optional and only runs the test suite. When Node is available, Pathfinder-only mode runs the JS planner tests; full-iot mode runs the JS, IoT Gateway, ROS 2 policy and PX4 policy tests. The project binds to 127.0.0.1 and is not exposed to the local network. Press Ctrl+C in the installer terminal to stop it.
