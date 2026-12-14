@@ -21,43 +21,37 @@ RoboRoute Sentinel يضيف شبكة مراقبة صغيرة:
 
 | المشروع | الملفات المطلوبة داخل Wokwi | وظيفة اللوحة |
 |---|---|---|
-| Node A | `main.py` و`diagram.json` من `integrations/iot_roboroute_sentinel/node_obstacle/` | HC-SR04 + PIR + زر الطوارئ + LED/جرس |
-| Node B | `main.py` و`diagram.json` من `integrations/iot_roboroute_sentinel/node_surface/` | Potentiometer + مفتاح Landing Unsafe + LED/جرس |
-| Gateway | `main.py` و`diagram.json` و`risk_engine.py` من `integrations/iot_roboroute_sentinel/gateway/` | ESP32 مستقل يستقبل ويحلل ويقرر وينشر الأوامر |
+| Node A | `main.py` و`diagram.json` و`simple.py` من `integrations/iot_roboroute_sentinel/node_obstacle/` | HC-SR04 + PIR + زر الطوارئ + LED/جرس |
+| Node B | `main.py` و`diagram.json` و`simple.py` من `integrations/iot_roboroute_sentinel/node_surface/` | Potentiometer + مفتاح Landing Unsafe + LED/جرس |
+| Gateway | `main.py` و`diagram.json` و`risk_engine.py` و`simple.py` من `integrations/iot_roboroute_sentinel/gateway/` | ESP32 مستقل يستقبل ويحلل ويقرر وينشر الأوامر |
 
-لا تنسخ `test_risk_engine.py` إلى لوحة Gateway؛ هذا ملف اختبارات يعمل على الكمبيوتر، وليس جزءًا من Firmware. ولا تضف `libraries.txt` لمشاريع MicroPython؛ هذا الملف في Wokwi مخصص لقوائم مكتبات Arduino، بينما سنثبت مكتبة MQTT من MicroPython REPL.
+لا تنسخ `test_risk_engine.py` إلى لوحة Gateway؛ هذا ملف اختبارات يعمل على الكمبيوتر، وليس جزءًا من Firmware. ولا تضف `libraries.txt` لمشاريع MicroPython؛ هذا الملف في Wokwi مخصص لقوائم مكتبات Arduino. مكتبة MQTT تأتي كملف `simple.py` تنسخه مع بقية الملفات، ولا تُثبَّت من REPL.
 
 ## 3. إنشاء المشاريع الثلاثة
 
 1. افتح [قالب ESP32 MicroPython الرسمي في Wokwi](https://wokwi.com/projects/new/micropython-esp32).
 2. احفظ نسخة باسم `RoboRoute - Node A`.
-3. افتح تبويب `main.py` والصق محتوى ملف Node A من GitHub. افتح ملف `diagram.json` في المحرر والصق محتواه أيضًا.
+3. افتح تبويب `main.py` والصق محتوى ملف Node A من GitHub. افتح ملف `diagram.json` في المحرر والصق محتواه أيضًا. ثم أضف ملفًا جديدًا باسم `simple.py` والصق محتواه من مجلد Node A نفسه.
 4. احفظ المشروع، ثم كرر العملية في مشروع ثانٍ باسم `RoboRoute - Node B`.
-5. أنشئ مشروعًا ثالثًا باسم `RoboRoute - Gateway`. انسخ إليه `main.py` و`diagram.json` و`risk_engine.py`؛ تأكد أن الملفات الثلاثة في مستوى المشروع نفسه.
+5. أنشئ مشروعًا ثالثًا باسم `RoboRoute - Gateway`. انسخ إليه `main.py` و`diagram.json` و`risk_engine.py` و`simple.py`؛ تأكد أن الملفات الأربعة في مستوى المشروع نفسه.
 6. اجعل المشاريع الثلاثة قابلة للمشاركة (Public/Shareable) من إعدادات Wokwi، واحتفظ برابط مشاركة منفصل لكل مشروع.
 
 روابط البدء:
 - [ESP32 MicroPython Template](https://wokwi.com/projects/new/micropython-esp32)
 - [Wokwi ESP32 Guide](https://docs.wokwi.com/guides/esp32)
 
-## 4. تثبيت مكتبة MQTT مرة واحدة لكل لوحة
+## 4. انسخ مكتبة MQTT كملف مشروع
 
-الكود يستخدم `umqtt.simple`، ولذلك يجب تثبيتها في كل لوحة من اللوحات الثلاث:
+الكود يستورد `umqtt.simple`، وهذه المكتبة ليست جزءًا من Firmware Wokwi الافتراضي. لا تثبّتها من REPL: Wokwi يعيد بناء نظام ملفات اللوحة من ملفات المشروع عند كل تشغيل، ونظام الملفات في المحاكي غير دائم، فأي تثبيت بـ`mip` يضيع عند إعادة التشغيل، وتحتاج إلى تكراره قبل كل عرض على ثلاث لوحات.
 
-1. اضغط Start لتشغيل المحاكاة.
-2. افتح Serial Terminal داخل Wokwi.
-3. اضغط `Ctrl+C` لإيقاف حلقة `main.py` والعودة إلى موجه MicroPython الذي يبدأ عادةً بـ`>>>`.
-4. نفّذ الأمرين التاليين:
+بدلًا من ذلك، كل مجلد في المستودع يحتوي نسخة جاهزة من المكتبة باسم `simple.py` (نسخة من `micropython-lib` مع ترخيصها في أعلى الملف):
 
-```python
-import mip
-mip.install("umqtt.simple")
-```
+1. في مشروع Wokwi افتح قائمة الملفات وأضف ملفًا جديدًا باسم `simple.py`.
+2. الصق محتوى `integrations/iot_roboroute_sentinel/<اسم المجلد>/simple.py` بالكامل.
+3. تأكد أن الملف في مستوى المشروع نفسه بجوار `main.py`، لأن `main.py` يستورد `from simple import MQTTClient`.
+4. كرر ذلك في Node A وNode B وGateway.
 
-5. بعد ظهور اكتمال التثبيت، اضغط `Ctrl+D` لإعادة تشغيل البرنامج.
-6. كرر ذلك على Node A وNode B وGateway.
-
-MicroPython يشرح أن `mip.install()` يستخدم عادةً من REPL على اللوحة المتصلة بالإنترنت. [MicroPython Package Management](https://docs.micropython.org/en/latest/reference/packages.html).
+لا تحتاج إلى أي أمر في REPL ولا إلى `libraries.txt`. بعد إضافة الملف اضغط Start وسيبدأ `main.py` تلقائيًا.
 
 ## 5. اضبط هوية فريقك قبل تشغيل كل اللوحات
 
@@ -90,16 +84,18 @@ Wokwi يحاكي شبكة Wi-Fi باسم `Wokwi-GUEST` مع وصول إنترن�
 
 ## 6. شغّل المنظومة بالترتيب الصحيح
 
-افتح المشاريع الثلاثة في ثلاث علامات تبويب منفصلة:
+افتح المشاريع الثلاثة في ثلاث نوافذ متصفح مستقلة، ورتّبها جنبًا إلى جنب على الشاشة:
 
 1. ابدأ **Gateway أولًا** وانتظر رسالة الاتصال بالـWi-Fi وظهور `RoboRoute Gateway online`.
 2. ابدأ **Node A**. يجب أن ترى رسائل `TX` تحتوي على `distance_cm` و`presence` و`emergency` وعداد `seq` و`session_id`.
 3. ابدأ **Node B**. يجب أن ترى رسائل `TX` تحتوي على `grip_pct` و`landing_unsafe`.
 4. ارجع إلى Terminal الخاص بالـGateway. يجب أن ترى استقبال القراءات وقرارات `DECISION`، وليس مجرد إعادة نشر الرسائل.
-5. اترك اللوحات الثلاث تعمل بالتوازي طوال العرض.
+5. اترك اللوحات الثلاث تعمل بالتوازي طوال العرض، وكل نافذة ظاهرة على الشاشة.
+
+Wokwi يوقف المحاكاة عندما لا يكون تبويب المشروع هو التبويب النشط في المتصفح، وهذا سلوك مقصود من Wokwi وليس خطأ في الكود. إذا فتحت المشاريع الثلاثة كعلامات تبويب داخل نافذة واحدة، فستعمل لوحة واحدة فقط وتتوقف البقية: يتوقف Gateway عن النشر، وبعد خمس ثوانٍ تعتبر Pathfinder خريطة المخاطر قديمة وتمنع التخطيط وإرسال المهمة. لذلك افتح كل مشروع في نافذة مستقلة وأبقِ النوافذ الثلاث مرئية. إذا كانت الشاشة صغيرة، اعرض اللوحات واحدة بعد الأخرى وقل صراحةً إن البقية متوقفة مؤقتًا. لا ترفع مهلة الخمس ثوانٍ في الكود؛ سلوك fail-closed هو ما يُقيَّم.
 
 إذا لم يظهر اتصال:
-- تأكد أن `umqtt.simple` ثبتت في اللوحة نفسها.
+- تأكد أن ملف `simple.py` موجود في مشروع اللوحة نفسها وبجوار `main.py`.
 - راجع اسم Wi-Fi وكلمة المرور؛ يجب أن يكونا `Wokwi-GUEST` و`""`.
 - راجع أن الـPrefix متطابق في العقد الثلاث.
 - تأكد أن Client IDs مختلفة.
@@ -257,7 +253,7 @@ python3 -m http.server 4173
 
 ## 14. قبل إرسال التسليم
 
-- [ ] المشاريع الثلاثة تعمل في علامات تبويب مستقلة.
+- [ ] المشاريع الثلاثة تعمل في نوافذ مستقلة جنبًا إلى جنب، لا في علامات تبويب.
 - [ ] الروابط الثلاثة عامة ويمكن فتحها من نافذة خاصة/حساب آخر.
 - [ ] تم استبدال placeholders في `WOKWI_LINKS_TO_FILL.txt` بروابط Wokwi الحقيقية.
 - [ ] تم تسجيل النتائج الفعلية في جدول الاختبار.

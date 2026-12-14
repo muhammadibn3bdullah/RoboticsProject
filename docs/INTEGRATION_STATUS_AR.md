@@ -1,6 +1,6 @@
 # حالة تكامل Pathfinder + RoboRoute Sentinel
 
-تاريخ المراجعة: 4 ديسمبر 2026
+تاريخ المراجعة: 14 ديسمبر 2026
 
 ## النتيجة
 
@@ -36,11 +36,11 @@
 
 | المجموعة | الاختبارات |
 |---|---:|
-| Pathfinder JavaScript | 50 |
+| Pathfinder JavaScript | 54 |
 | RoboRoute Sentinel Gateway | 10 |
 | Ground / Nav2 bridge policy and math | 10 |
 | PX4 bridge policy and math | 15 |
-| **الإجمالي** | **85 / 85** |
+| **الإجمالي** | **89 / 89** |
 
 تشمل الفحوص الإضافية ترجمة ملفات Python، وفحص صياغة JavaScript، وقراءة ملفات JSON وXML/SDF. هذه اختبارات منطق وعقود برمجية؛ لا تعني أن محاكيات ROS/Gazebo/PX4 نفسها تم تشغيلها.
 

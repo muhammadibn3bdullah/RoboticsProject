@@ -41,7 +41,7 @@ npm run test:all
 
 لا توجد حاجة إلى ESP32 حقيقي. كل عقدة هي مشروع Wokwi مستقل يحاكي لوحة ESP32.
 
-أنشئ ثلاثة مشاريع عامة منفصلة من [قالب ESP32 MicroPython على Wokwi](https://wokwi.com/projects/new/micropython-esp32). من مجلد المشروع المقابل انسخ `main.py` و`diagram.json` إلى محرر Wokwi. مشروع الـGateway يحتاج أيضًا `risk_engine.py`:
+أنشئ ثلاثة مشاريع عامة منفصلة من [قالب ESP32 MicroPython على Wokwi](https://wokwi.com/projects/new/micropython-esp32). من مجلد المشروع المقابل انسخ `main.py` و`diagram.json` و`simple.py` إلى محرر Wokwi. مشروع الـGateway يحتاج أيضًا `risk_engine.py`:
 
 | مشروع Wokwi | مجلد المصدر | الوظيفة |
 |---|---|---|
@@ -49,14 +49,7 @@ npm run test:all
 | Node B — Surface & Landing Safety | `integrations/iot_roboroute_sentinel/node_surface/` | Potentiometer لمحاكاة تماسك السطح + مفتاح منطقة هبوط غير آمنة |
 | Gateway — Risk Decision Engine | `integrations/iot_roboroute_sentinel/gateway/` | ESP32 مستقل يستقبل قراءات العقدتين، يتحقق منها، يحسب الخطر، ويرسل أوامر المشغلات وخريطة المخاطر |
 
-مكتبة `umqtt.simple` مطلوبة للاتصال بـMQTT. في **كل مشروع من الثلاثة**: شغّل المحاكاة، افتح Serial Terminal، اضغط `Ctrl+C` للدخول إلى MicroPython REPL، ثم نفّذ:
-
-```python
-import mip
-mip.install("umqtt.simple")
-```
-
-بعد التثبيت اضغط `Ctrl+D` لإعادة تشغيل اللوحة. سيبدأ Wokwi ملف `main.py` تلقائيًا. يوضح دليل Wokwi الرسمي أن ESP32 يحاكي Wi-Fi وأن `Wokwi-GUEST` يسمح باتصال إنترنت صادر إلى وسيط MQTT. [ESP32 Wi-Fi guide](https://docs.wokwi.com/guides/esp32-wifi).
+مكتبة `umqtt.simple` مطلوبة للاتصال بـMQTT، وهي ليست جزءًا من Firmware Wokwi الافتراضي. لا تثبّتها من REPL (تثبيت `mip` يضيع عند كل إعادة تشغيل للمحاكي)؛ بل انسخ الملف الجاهز `simple.py` من مجلد المصدر نفسه كملف مشروع في **كل مشروع من الثلاثة**، بجوار `main.py`. سيبدأ Wokwi ملف `main.py` تلقائيًا عند الضغط على Start. يوضح دليل Wokwi الرسمي أن ESP32 يحاكي Wi-Fi وأن `Wokwi-GUEST` يسمح باتصال إنترنت صادر إلى وسيط MQTT. [ESP32 Wi-Fi guide](https://docs.wokwi.com/guides/esp32-wifi).
 
 ### إعداد MQTT
 
@@ -72,7 +65,7 @@ mip.install("umqtt.simple")
 
 ### ترتيب التشغيل والعرض
 
-1. افتح المشاريع الثلاثة في ثلاث علامات تبويب. ابدأ Gateway أولًا، ثم Node A، ثم Node B.
+1. افتح المشاريع الثلاثة في ثلاث نوافذ متصفح مستقلة جنبًا إلى جنب (لا علامات تبويب؛ Wokwi يوقف المحاكاة في التبويب غير النشط). ابدأ Gateway أولًا، ثم Node A، ثم Node B.
 2. في كل Serial Monitor تأكد من ظهور Wi-Fi/MQTT connected. في Gateway ستظهر `RoboRoute Gateway online` ثم رسائل telemetry و`DECISION`.
 3. افتح Pathfinder محليًا. في لوحة `IoT & simulation bridge` اترك عنوان WSS كما هو، واكتب بادئة الفريق نفسها، ثم اضغط `CONNECT MQTT`. انتظر `CONNECTED`.
 4. اعرض حالة CLEAR أولًا: اترك المسافة 160 cm، وPIR غير نشط، وزر الطوارئ غير مضغوط، وقيمة Grip أعلى من 35%، ومفتاح الهبوط آمنًا.
