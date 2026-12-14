@@ -68,3 +68,39 @@ the nodes have reported; that is the fail-closed behaviour, not a fault.
   replace running the three projects in Wokwi: Wokwi's own ESP32, its sensors and
   its serial monitors are what the course evidence has to show.
 - `--no-probe` runs the devices only, and `--verbose` prints every telemetry line.
+
+## Manual two-node regression (browser + both beacons)
+
+The unit tests in `tests/iot-sim.test.js` pin the logic (acknowledgment matching, hold
+release, UNKNOWN handling, the material mapping). The full loop needs a browser, so it is
+run by hand against the local stack:
+
+1. Start the stack on an isolated prefix: `python3 integrations/iot_roboroute_sentinel/sim/run_stack.py --prefix cs412/roboroute_sentinel/manual_<you> --seconds 120`.
+2. Copy the app to a scratch directory and append a test seam to the copy only, never to
+   the repository file:
+
+   ```bash
+   cp -r index.html src /tmp/harness-app/
+   cat >> /tmp/harness-app/src/app.js <<'JS'
+   window.__rrs = {
+     robotCell: () => (state.robotPosition ? { x: state.robotPosition.x, y: state.robotPosition.y } : null),
+     running: () => state.running,
+     pending: () => state.pendingHazard,
+     zones: () => (state.iotRiskZones || []).map(z => ({ id: z.id, state: z.state, reason: z.reason })),
+     paintCell: (x, y, mode) => { state.mode = mode; applyCell(x, y) }
+   }
+   JS
+   ```
+
+3. Serve `/tmp/harness-app`, connect the app to the same prefix, turn on the simulation
+   toggle, plan and execute, then paint the robot's own cell:
+   `window.__rrs.paintCell(<x>, <y>, 'wall')` or `'mud'`.
+4. Expect, in order: the hold status, `READING ACCEPTED BY THE NODE`, then
+   `ROUTE RE-CALCULATED · NODE ACKNOWLEDGED THIS REQUEST · PRESS PLAN NAVIGATION TO CONTINUE`
+   with the robot stopped and EXECUTE disabled. The node log shows
+   `Simulated range accepted:` or `Simulated surface accepted:`, and the Gateway shows the
+   zone move to BLOCKED with reason `OBSTACLE_NEAR` or `CRITICALLY_SLIPPERY_SURFACE`.
+
+A wall on the robot's own cell should end in `RE-PLAN FAILED · NO SAFE ROUTE`; mud on the
+robot's own cell should end in a recalculated route. If no ack arrives, the robot stays
+stopped: that is the intended behavior, not a failure.
