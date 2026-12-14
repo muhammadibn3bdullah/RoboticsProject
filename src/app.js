@@ -2,7 +2,7 @@ import { findPath, findDronePath } from './pathfinding.js'
 import { pidControlStep, chooseMpcControl, wrapAngle } from './control.js'
 import { simulateSensorScan } from './perception.js'
 import { MqttWebSocketClient } from './integration/mqtt_ws.js'
-import { buildMetricMission, buildRiskNavigationLayers, isGatewayRiskMapFresh, isPublishIntervalElapsed, normalizeRiskMap, hazardHoldAnswered, riskMapIncomplete, terrainLabel, riskMapSignature, simulatedGripForTerrain, validateOperatorCommand, validateTopicPrefix } from './integration/contracts.js'
+import { buildMetricMission, buildRiskNavigationLayers, isGatewayRiskMapFresh, isPublishIntervalElapsed, normalizeRiskMap, hazardHoldAnswered, riskMapIncomplete, terrainLabel, riskMapSignature, simAckMatches, simulatedGripForTerrain, validateOperatorCommand, validateTopicPrefix } from './integration/contracts.js'
 
 const columns = 28
 const rows = 18
@@ -861,7 +861,7 @@ function applyCell(x, y) {
       return
     }
     state.awaitingGatewayHazard = true
-    state.pendingHazard = { zone: state.mode === 'wall' ? 'zone_a' : 'zone_b', sentAt: Date.now() }
+    state.pendingHazard = { zone: state.mode === 'wall' ? 'zone_a' : 'zone_b', sentAt: Date.now(), reqId: state.simReqId, acked: false, rejected: false }
     updateStatus(state.mode === 'wall'
       ? 'OBSTACLE ADDED · HOLDING FOR GATEWAY DECISION'
       : 'GROUND CHANGED · HOLDING FOR GATEWAY DECISION', 'active')
@@ -1478,6 +1478,12 @@ function injectObstacle() {
   publishSimulatedRange(current, target)
 }
 
+let simRequestCounter = 0
+function nextSimRequestId() {
+  simRequestCounter += 1
+  return `sim-${Date.now().toString(36)}-${simRequestCounter.toString(36)}`
+}
+
 // Opt-in simulation inputs. The application is the only component that knows where
 // the robot and the terrain are, so it can feed the two Wokwi beacons; the beacons
 // still validate, still publish ordinary telemetry, and still only ever become more
@@ -1492,8 +1498,9 @@ function publishSimulatedRange(robot, cell) {
   const cells = Math.hypot(cell.x - robot.x, cell.y - robot.y, (cell.z ?? 1) - (robot.z ?? 1))
   const distanceCm = Math.min(400, Math.max(2, Number((cells * metresPerCell * 100).toFixed(1))))
   try {
+    state.simReqId = nextSimRequestId()
     client.publish(`${state.mqttPrefix}/nodes/zone_a/simulated_range`,
-      JSON.stringify({ schema: 'roboroute.sim_range.v1', distance_cm: distanceCm, seq: state.replanCount }))
+      JSON.stringify({ schema: 'roboroute.sim_range.v1', distance_cm: distanceCm, seq: state.replanCount, req_id: state.simReqId }))
     state.mqttLastSimRangeAt = now
     updateStatus(`SIM RANGE SENT TO NODE A · ${distanceCm} cm`, 'active')
     return true
@@ -1524,8 +1531,9 @@ function publishSimulatedSurface() {
     return false
   }
   try {
+    state.simReqId = nextSimRequestId()
     client.publish(`${state.mqttPrefix}/nodes/zone_b/simulated_surface`,
-      JSON.stringify({ schema: 'roboroute.sim_surface.v1', grip_pct: worst.grip }))
+      JSON.stringify({ schema: 'roboroute.sim_surface.v1', grip_pct: worst.grip, req_id: state.simReqId }))
     state.mqttLastSimSurfaceAt = now
     updateStatus(`SIM SURFACE SENT TO NODE B · ${terrainLabel(worst.kind)} · ${worst.grip}%`, 'active')
     return true
@@ -1732,12 +1740,15 @@ function handleMqttMessage(topic, rawPayload) {
       ui.sendMission.disabled = !state.result?.found || !state.mqttClient?.connected || !hasFreshGatewayRiskMap() || effectiveIotMode() === 'PAUSE'
       if (changed && state.result?.found) {
         const pending = state.pendingHazard
-        const answered = hazardHoldAnswered(pending, normalized.zones, state.iotRiskReceivedAt)
+        const answered = Boolean(pending && pending.acked
+          && hazardHoldAnswered(pending, normalized.zones, state.iotRiskReceivedAt))
         if (pending && !answered) {
-          // A hold is only released by a map published after the request that names the
-          // node we asked. An unrelated zone update, a map older than our request, or a
-          // zone the Gateway still calls UNKNOWN keeps the robot stopped.
-          updateStatus('HOLDING · WAITING FOR THE GATEWAY TO ANSWER THIS NODE', 'active')
+          // A hold is released only when the node acknowledged this exact request and a
+          // map published after it names the zone we asked about. Anything else keeps the
+          // robot stopped.
+          updateStatus(pending.rejected
+            ? 'READING REJECTED BY THE NODE · ROBOT STOPPED'
+            : 'HOLDING · WAITING FOR THE NODE ACKNOWLEDGMENT AND A FRESH MAP', pending.rejected ? 'error' : 'active')
         } else if (pending && effectiveIotMode() !== 'PAUSE' && hasFreshGatewayRiskMap()) {
           // A fresh map for this zone arrived. That is not a proven acknowledgment of our
           // request, so the route is rebuilt and the wording says so; motion stays with
@@ -1747,7 +1758,7 @@ function handleMqttMessage(topic, rawPayload) {
           state.awaitingGatewayHazard = false
           // Recalculate the route, never restart the motors: after a safety stop the
           // robot moves again only when the operator presses EXECUTE TRAJECTORY.
-          replanFromRobot(performance.now(), 'ROUTE RE-CALCULATED · ACKNOWLEDGMENT UNCONFIRMED (FRESH MAP ONLY) · PRESS PLAN NAVIGATION TO CONTINUE')
+          replanFromRobot(performance.now(), 'ROUTE RE-CALCULATED · NODE ACKNOWLEDGED THIS REQUEST · PRESS PLAN NAVIGATION TO CONTINUE')
           ui.simulate.disabled = true
         } else if (state.running && effectiveIotMode() !== 'PAUSE') {
           // A live map change while driving is a hazard report from the IoT layer:
@@ -1770,6 +1781,14 @@ function handleMqttMessage(topic, rawPayload) {
   } else if (topic === `${prefix}/gateway/decision`) {
     state.iotDecision = payload
     ui.gatewaySummary.textContent = `Gateway decision: ${payload.state ?? 'UNKNOWN'} · mode ${payload.mode ?? 'AUTO'} · speed ${Number(payload.recommended_speed_scale ?? 0).toFixed(2)}x · ${payload.summary ?? ''}`
+  } else if (topic.endsWith('/ack')) {
+    if (simAckMatches(state.pendingHazard, payload)) {
+      state.pendingHazard.acked = payload.accepted === true
+      state.pendingHazard.rejected = payload.accepted !== true
+      updateStatus(payload.accepted
+        ? 'READING ACCEPTED BY THE NODE · WAITING FOR THE GATEWAY MAP'
+        : 'READING REJECTED BY THE NODE · ROBOT STOPPED', payload.accepted ? 'active' : 'error')
+    }
   } else if (topic === `${prefix}/gateway/status`) {
     state.iotGatewayStatus = payload
     ui.gatewaySummary.textContent = `Gateway ${payload.online === false ? 'OFFLINE' : 'ONLINE'} · ${payload.system ?? 'RoboRoute Sentinel'} · ${payload.message ?? 'status received'}`
@@ -1798,6 +1817,8 @@ async function connectMqtt() {
     client.subscribe(`${prefix}/gateway/risk_map`)
     client.subscribe(`${prefix}/gateway/decision`)
     client.subscribe(`${prefix}/gateway/status`)
+    client.subscribe(`${prefix}/nodes/zone_a/ack`)
+    client.subscribe(`${prefix}/nodes/zone_b/ack`)
     ui.gatewaySummary.textContent = `Connected · subscribed to ${prefix}/gateway/{risk_map,decision,status}`
   } catch (error) {
     state.mqttClient = null

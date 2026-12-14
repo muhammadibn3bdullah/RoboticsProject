@@ -23,6 +23,8 @@ STATUS_LED = Pin(25, Pin.OUT)
 ALARM_LED = Pin(26, Pin.OUT)
 BUZZER = Pin(27, Pin.OUT)
 
+ACK_SUFFIX = "/nodes/zone_a/ack"
+_ack_client = None
 SIM_RANGE_SUFFIX = "/nodes/zone_a/simulated_range"
 USE_SIMULATED_RANGE = True
 SIM_RANGE_MAX_AGE_MS = 3000
@@ -77,23 +79,30 @@ def on_simulated_range(message):
     global simulated_range_cm, simulated_range_at
     if not USE_SIMULATED_RANGE:
         return
+    req_id = None
     try:
         payload = ujson.loads(message)
+        req_id = _valid_req_id(payload.get("req_id"))
         if payload.get("schema") != "roboroute.sim_range.v1":
             print("Rejected simulated range: schema")
+            publish_ack(req_id, False)
             return
         value = payload.get("distance_cm")
         if not isinstance(value, (int, float)) or isinstance(value, bool):
             print("Rejected simulated range: type")
+            publish_ack(req_id, False)
             return
         if value < SIM_RANGE_MIN_CM or value > SIM_RANGE_MAX_CM:
             print("Rejected simulated range: range")
+            publish_ack(req_id, False)
             return
         simulated_range_cm = float(value)
         simulated_range_at = time.ticks_ms()
         print("Simulated range accepted:", simulated_range_cm)
+        publish_ack(req_id, True)
     except Exception as exc:
         print("Rejected simulated range:", exc)
+        publish_ack(req_id, False)
 
 
 def effective_distance_cm():
@@ -109,6 +118,31 @@ def effective_distance_cm():
     if real is None:
         return simulated_range_cm
     return min(real, simulated_range_cm)
+
+
+
+def _valid_req_id(value):
+    if not isinstance(value, str) or not value or len(value) > 32:
+        return None
+    for ch in value:
+        if not (ch.islower() or ch.isdigit() or ch in "-_"):
+            return None
+    return value
+
+
+def publish_ack(req_id, accepted):
+    """Tell the application whether this specific request was accepted.
+
+    The identifier comes from the request itself, so the application can match the
+    answer to the edit that caused it instead of treating any fresh map as an answer.
+    """
+    if _ack_client is None or not req_id:
+        return
+    payload = {"schema": "roboroute.sim_ack.v1", "zone": "zone_a", "req_id": req_id, "accepted": bool(accepted)}
+    try:
+        _ack_client.publish((TOPIC_PREFIX + ACK_SUFFIX).encode(), ujson.dumps(payload).encode())
+    except Exception as exc:
+        print("Ack publish failed:", exc)
 
 
 def on_command(topic, message):
@@ -136,7 +170,9 @@ def on_command(topic, message):
 def main():
     global seq
     connect_wifi()
+    global _ack_client
     client = MQTTClient(CLIENT_ID, MQTT_BROKER, port=MQTT_PORT, keepalive=45)
+    _ack_client = client
     client.set_callback(on_command)
     client.connect()
     client.subscribe((TOPIC_PREFIX + "/nodes/zone_a/command").encode())

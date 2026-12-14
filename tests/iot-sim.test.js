@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { hazardHoldAnswered, riskMapIncomplete, riskMapSignature, simulatedGripForTerrain, terrainLabel } from '../src/integration/contracts.js'
+import { hazardHoldAnswered, riskMapIncomplete, riskMapSignature, simAckMatches, simulatedGripForTerrain, terrainLabel } from '../src/integration/contracts.js'
 
 const zone = (over = {}) => ({
   id: 'zone_a', state: 'CAUTION', x: 12, y: 5, radius_cells: 2, severity: 20,
@@ -75,4 +75,18 @@ test('a missing acknowledgment keeps the hold', () => {
   assert.equal(hazardHoldAnswered(pending, [{ id: 'zone_a', state: 'UNKNOWN' }], 9000), false, 'still unknown')
   assert.equal(hazardHoldAnswered(pending, [{ id: 'zone_a', state: 'CLEAR' }], 4000), false, 'older than the request')
   assert.equal(hazardHoldAnswered(pending, [{ id: 'zone_a', state: 'CLEAR' }], null), false, 'no arrival time')
+})
+
+test('only the node that received this request can acknowledge it', () => {
+  const pending = { zone: 'zone_b', reqId: 'sim-abc-1', sentAt: 1000 }
+  const ack = (over = {}) => ({ schema: 'roboroute.sim_ack.v1', zone: 'zone_b', req_id: 'sim-abc-1', accepted: true, ...over })
+  assert.equal(simAckMatches(pending, ack()), true)
+  assert.equal(simAckMatches(pending, ack({ accepted: false })), true, 'a rejection is still a matched answer')
+  assert.equal(simAckMatches(pending, ack({ zone: 'zone_a' })), false, 'wrong node')
+  assert.equal(simAckMatches(pending, ack({ req_id: 'sim-abc-2' })), false, 'different request')
+  assert.equal(simAckMatches(pending, ack({ schema: 'roboroute.sim_range.v1' })), false, 'wrong schema')
+  assert.equal(simAckMatches(pending, ack({ accepted: 'yes' })), false, 'accepted must be a boolean')
+  assert.equal(simAckMatches(pending, ack({ req_id: '' })), false, 'empty request id')
+  assert.equal(simAckMatches(null, ack()), false, 'no pending hold')
+  assert.equal(simAckMatches(pending, null), false, 'no payload')
 })

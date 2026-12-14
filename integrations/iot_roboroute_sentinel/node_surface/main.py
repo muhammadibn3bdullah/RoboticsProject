@@ -22,6 +22,8 @@ STATUS_LED = Pin(25, Pin.OUT)
 ALARM_LED = Pin(26, Pin.OUT)
 BUZZER = Pin(27, Pin.OUT)
 
+ACK_SUFFIX = "/nodes/zone_b/ack"
+_ack_client = None
 SIM_SURFACE_SUFFIX = "/nodes/zone_b/simulated_surface"
 USE_SIMULATED_SURFACE = True
 SIM_SURFACE_MAX_AGE_MS = 3000
@@ -55,20 +57,26 @@ def on_simulated_surface(message):
     global simulated_grip_pct, simulated_grip_at
     if not USE_SIMULATED_SURFACE:
         return
+    req_id = None
     try:
         payload = ujson.loads(message)
+        req_id = _valid_req_id(payload.get("req_id"))
         if payload.get("schema") != "roboroute.sim_surface.v1":
             print("Rejected simulated surface: schema")
+            publish_ack(req_id, False)
             return
         value = payload.get("grip_pct")
         if not isinstance(value, (int, float)) or isinstance(value, bool) or value < 0 or value > 100:
             print("Rejected simulated surface: range")
+            publish_ack(req_id, False)
             return
         simulated_grip_pct = float(value)
         simulated_grip_at = time.ticks_ms()
         print("Simulated surface accepted:", simulated_grip_pct)
+        publish_ack(req_id, True)
     except Exception as exc:
         print("Rejected simulated surface:", exc)
+        publish_ack(req_id, False)
 
 
 def effective_grip_pct(measured):
@@ -80,6 +88,31 @@ def effective_grip_pct(measured):
         simulated_grip_at = None
         return measured
     return min(measured, int(round(simulated_grip_pct)))
+
+
+
+def _valid_req_id(value):
+    if not isinstance(value, str) or not value or len(value) > 32:
+        return None
+    for ch in value:
+        if not (ch.islower() or ch.isdigit() or ch in "-_"):
+            return None
+    return value
+
+
+def publish_ack(req_id, accepted):
+    """Tell the application whether this specific request was accepted.
+
+    The identifier comes from the request itself, so the application can match the
+    answer to the edit that caused it instead of treating any fresh map as an answer.
+    """
+    if _ack_client is None or not req_id:
+        return
+    payload = {"schema": "roboroute.sim_ack.v1", "zone": "zone_b", "req_id": req_id, "accepted": bool(accepted)}
+    try:
+        _ack_client.publish((TOPIC_PREFIX + ACK_SUFFIX).encode(), ujson.dumps(payload).encode())
+    except Exception as exc:
+        print("Ack publish failed:", exc)
 
 
 def on_command(topic, message):
@@ -105,7 +138,9 @@ def on_command(topic, message):
 def main():
     global seq
     connect_wifi()
+    global _ack_client
     client = MQTTClient(CLIENT_ID, MQTT_BROKER, port=MQTT_PORT, keepalive=45)
+    _ack_client = client
     client.set_callback(on_command)
     client.connect()
     client.subscribe((TOPIC_PREFIX + "/nodes/zone_b/command").encode())

@@ -247,3 +247,16 @@ export function riskMapIncomplete(zones) {
   if (!Array.isArray(zones)) return true
   return zones.some(zone => String(zone?.state ?? 'UNKNOWN') === 'UNKNOWN')
 }
+
+// A simulated reading is acknowledged by the node that received it, on that node's ack
+// topic, carrying the identifier the application generated for the request. Only a
+// matching identifier counts: a different zone, a different request, or a malformed ack
+// leaves the hold in place. Older firmware never publishes acks, so the application stays
+// held and stopped rather than guessing.
+export function simAckMatches(pending, payload) {
+  if (!pending || !payload) return false
+  if (String(payload.schema ?? '') !== 'roboroute.sim_ack.v1') return false
+  if (String(payload.zone ?? '') !== String(pending.zone ?? '')) return false
+  if (String(payload.req_id ?? '') !== String(pending.reqId ?? '')) return false
+  return typeof payload.accepted === 'boolean'
+}
