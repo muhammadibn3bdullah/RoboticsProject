@@ -91,11 +91,13 @@ try {
         }
         $PathReadme = Join-Path $Destination 'docs/PATHFINDER_ONLY_README.md'
         if (Test-Path $PathReadme) { Copy-Item $PathReadme (Join-Path $Destination 'README.md') -Force }
+        else { Write-Warning 'docs/PATHFINDER_ONLY_README.md is missing; README.md still describes the IoT edition.' }
         $PackagePath = Join-Path $Destination 'package.json'
         $Package = Get-Content -LiteralPath $PackagePath -Raw | ConvertFrom-Json
         $Package.name = 'pathfinder-browser-only'
         $Package.scripts = [ordered]@{ start = 'python -m http.server 4173'; test = 'node --test' }
-        $Package | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $PackagePath -Encoding utf8
+        $PackageJson = $Package | ConvertTo-Json -Depth 10
+        [System.IO.File]::WriteAllText($PackagePath, $PackageJson, (New-Object System.Text.UTF8Encoding($false)))
         $Edition = 'path'
     } else { $Edition = 'full-iot' }
 

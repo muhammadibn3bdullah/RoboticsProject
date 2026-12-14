@@ -31,11 +31,17 @@ case "$(uname -s)" in Linux*) DETECTED="linux" ;; Darwin*) DETECTED="macos" ;; *
 if [[ "$PLATFORM" != "auto" && "$PLATFORM" != "$DETECTED" ]]; then echo "Wrong platform installer." >&2; exit 1; fi
 
 if [[ -z "$MODE" ]]; then
-  echo "Choose what to install:"
-  echo "  1) Pathfinder only"
-  echo "  2) Complete project + IoT"
-  read -r -p "Enter 1 or 2 [1]: " answer </dev/tty
-  case "$answer" in 2) MODE="full-iot" ;; ""|1) MODE="path" ;; *) echo "Invalid selection." >&2; exit 2 ;; esac
+  if { : </dev/tty; } 2>/dev/null; then
+    echo "Choose what to install:"
+    echo "  1) Pathfinder only"
+    echo "  2) Complete project + IoT"
+    read -r -p "Enter 1 or 2 [1]: " answer </dev/tty || answer=""
+    case "$answer" in 2) MODE="full-iot" ;; ""|1) MODE="path" ;; *) echo "Invalid selection." >&2; exit 2 ;; esac
+  else
+    echo "No terminal available for the install prompt; installing the Pathfinder-only edition."
+    echo "Pass --mode full-iot to install the complete project with the IoT sources."
+    MODE="path"
+  fi
 fi
 case "$MODE" in path|full-iot) ;; *) echo "--mode must be path or full-iot." >&2; exit 2 ;; esac
 
@@ -111,7 +117,8 @@ cp -a "$SOURCE/." "$DEST/"
 if [[ "$MODE" == "path" ]]; then
   rm -rf "$DEST/integrations"
   rm -f "$DEST/docs/WOKWI_DEMO_RUNBOOK_AR.md" "$DEST/docs/ROBOROUTE_SENTINEL_BRIEF.md" "$DEST/docs/RoboRoute_Sentinel_Custom_IoT_Proposal_AR.pdf" "$DEST/docs/RoboRoute_Sentinel_Custom_IoT_Proposal_AR.docx"
-  if [[ -f "$DEST/docs/PATHFINDER_ONLY_README.md" ]]; then cp "$DEST/docs/PATHFINDER_ONLY_README.md" "$DEST/README.md"; fi
+  if [[ -f "$DEST/docs/PATHFINDER_ONLY_README.md" ]]; then cp "$DEST/docs/PATHFINDER_ONLY_README.md" "$DEST/README.md"
+  else echo "Warning: docs/PATHFINDER_ONLY_README.md is missing; README.md still describes the IoT edition." >&2; fi
   "$PYTHON" - "$DEST/package.json" <<'PY'
 import json, pathlib, sys
 p=pathlib.Path(sys.argv[1]); data=json.loads(p.read_text(encoding="utf-8"))
