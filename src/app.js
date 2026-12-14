@@ -1627,9 +1627,18 @@ function handleMqttMessage(topic, rawPayload) {
       if (previousMode === 'PAUSE' && normalized.mode !== 'PAUSE') updateStatus('GATEWAY RESUMED · RE-PLAN BEFORE EXECUTION', 'active')
       ui.sendMission.disabled = !state.result?.found || !state.mqttClient?.connected || !hasFreshGatewayRiskMap() || effectiveIotMode() === 'PAUSE'
       if (changed && state.result?.found) {
-        if (state.running) stopAnimation()
-        clearResult()
-        updateStatus('IOT RISK MAP CHANGED · RE-PLAN TO APPLY NEW ZONES', 'active')
+        if (state.running && effectiveIotMode() !== 'PAUSE') {
+          // A live map change while driving is a hazard report from the IoT layer:
+          // re-plan from the robot's current pose instead of stopping and waiting
+          // for a button press.
+          state.replanCount += 1
+          ui.replanCount.textContent = `RE-PLANS ${state.replanCount}`
+          replanFromRobot(performance.now(), 'IOT RISK MAP CHANGED · ROUTE RE-PLANNED AUTOMATICALLY')
+        } else {
+          if (state.running) stopAnimation()
+          clearResult()
+          updateStatus(state.running ? 'GATEWAY PAUSE · NAVIGATION STOPPED' : 'IOT RISK MAP CHANGED · RE-PLAN TO APPLY NEW ZONES', 'active')
+        }
       }
     } catch (error) {
       ui.gatewaySummary.textContent = `Rejected Gateway risk map: ${error.message}`
