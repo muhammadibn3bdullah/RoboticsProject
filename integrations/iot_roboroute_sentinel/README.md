@@ -33,7 +33,7 @@ CAUTIOUS, and checks the browser MQTT modules with a Node probe. It prints
 CAUTIOUS mode the browser requested. See [`sim/README.md`](sim/README.md) for
 what is real (firmware, broker, browser modules) and what is emulated (the ESP32
 pins). Use it to check the MQTT path before a Wokwi demo; it does not replace
-recording the eight Wokwi scenarios below.
+recording the nine Wokwi scenarios below.
 
 ## Network and topic design
 
