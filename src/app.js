@@ -849,14 +849,22 @@ function applyCell(x, y) {
     // wall it has just been given.
     draw()
     const robot = state.robotPosition ?? start
+    stopAnimation()
+    const sent = state.mode === 'wall'
+      ? publishSimulatedRange(robot, { x, y })
+      : publishSimulatedSurface()
+    if (!sent) {
+      state.awaitingGatewayHazard = false
+      state.pendingHazard = null
+      ui.simulate.disabled = true
+      updateStatus('EDIT NOT SENT TO A BEACON · ROBOT STOPPED · PLAN NAVIGATION TO CONTINUE', 'error')
+      return
+    }
     state.awaitingGatewayHazard = true
     state.pendingHazard = { zone: state.mode === 'wall' ? 'zone_a' : 'zone_b', sentAt: Date.now() }
-    stopAnimation()
     updateStatus(state.mode === 'wall'
       ? 'OBSTACLE ADDED · HOLDING FOR GATEWAY DECISION'
       : 'GROUND CHANGED · HOLDING FOR GATEWAY DECISION', 'active')
-    if (state.mode === 'wall') publishSimulatedRange(robot, { x, y })
-    else publishSimulatedSurface()
     return
   }
   clearResult()
@@ -1475,11 +1483,11 @@ function injectObstacle() {
 // still validate, still publish ordinary telemetry, and still only ever become more
 // restrictive, so a synthetic reading can never clear a real hazard.
 function publishSimulatedRange(robot, cell) {
-  if (!ui.simRange?.checked) return
+  if (!ui.simRange?.checked) return false
   const client = state.mqttClient
-  if (!client?.connected || !state.mqttPrefix) return
+  if (!client?.connected || !state.mqttPrefix) return false
   const now = Date.now()
-  if (!isPublishIntervalElapsed(state.mqttLastSimRangeAt, now, 1000)) return
+  if (!isPublishIntervalElapsed(state.mqttLastSimRangeAt, now, 1000)) return false
   const metresPerCell = Number(ui.mapResolution.value) || 0.5
   const cells = Math.hypot(cell.x - robot.x, cell.y - robot.y, (cell.z ?? 1) - (robot.z ?? 1))
   const distanceCm = Math.min(400, Math.max(2, Number((cells * metresPerCell * 100).toFixed(1))))
@@ -1488,17 +1496,19 @@ function publishSimulatedRange(robot, cell) {
       JSON.stringify({ schema: 'roboroute.sim_range.v1', distance_cm: distanceCm, seq: state.replanCount }))
     state.mqttLastSimRangeAt = now
     updateStatus(`SIM RANGE SENT TO NODE A · ${distanceCm} cm`, 'active')
+    return true
   } catch (error) {
     updateStatus(`SIM RANGE NOT SENT · ${error.message}`, 'error')
+    return false
   }
 }
 
 function publishSimulatedSurface() {
-  if (!ui.simRange?.checked) return
+  if (!ui.simRange?.checked) return false
   const client = state.mqttClient
-  if (!client?.connected || !state.mqttPrefix) return
+  if (!client?.connected || !state.mqttPrefix) return false
   const now = Date.now()
-  if (!isPublishIntervalElapsed(state.mqttLastSimSurfaceAt, now, 1000)) return
+  if (!isPublishIntervalElapsed(state.mqttLastSimSurfaceAt, now, 1000)) return false
   const robot = state.robotPosition ?? start
   let worst = null
   for (let dy = -2; dy <= 2; dy += 1) {
@@ -1511,15 +1521,17 @@ function publishSimulatedSurface() {
   }
   if (!worst) {
     updateStatus('NO MUD OR ROUGH TERRAIN NEAR THE ROBOT · NOTHING SENT TO NODE B', 'error')
-    return
+    return false
   }
   try {
     client.publish(`${state.mqttPrefix}/nodes/zone_b/simulated_surface`,
       JSON.stringify({ schema: 'roboroute.sim_surface.v1', grip_pct: worst.grip }))
     state.mqttLastSimSurfaceAt = now
     updateStatus(`SIM SURFACE SENT TO NODE B · ${worst.kind} · ${worst.grip}%`, 'active')
+    return true
   } catch (error) {
     updateStatus(`SIM SURFACE NOT SENT · ${error.message}`, 'error')
+    return false
   }
 }
 
@@ -1733,8 +1745,8 @@ function handleMqttMessage(topic, rawPayload) {
           state.awaitingGatewayHazard = false
           // Recalculate the route, never restart the motors: after a safety stop the
           // robot moves again only when the operator presses EXECUTE TRAJECTORY.
-          replanFromRobot(performance.now(), 'ROUTE RE-CALCULATED AFTER THE GATEWAY ANSWER · PRESS EXECUTE TO CONTINUE')
-          if (state.result?.found) ui.simulate.disabled = false
+          replanFromRobot(performance.now(), 'ROUTE RE-CALCULATED AFTER THE GATEWAY ANSWER · PRESS PLAN NAVIGATION TO CONTINUE')
+          ui.simulate.disabled = true
         } else if (state.running && effectiveIotMode() !== 'PAUSE') {
           // A live map change while driving is a hazard report from the IoT layer:
           // re-plan from the robot's current pose instead of stopping and waiting
