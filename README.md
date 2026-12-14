@@ -27,7 +27,7 @@ The default browser view is a Three.js scene with a perspective camera, orbit / 
 
 The 3D scene is a **visual digital twin**, not a photorealistic physics engine. Vehicle motion is still driven by Pathfinder's browser simulation. The procedural vehicle meshes are educational models, not manufacturer-accurate CAD assets. For higher-fidelity robot geometry and real rigid-body dynamics, use the separate Gazebo / PX4 simulation adapters described below.
 
-Three.js `0.187.0`, OrbitControls, and RoomEnvironment load from jsDelivr as ES modules. A browser with WebGL and internet access is needed for the 3D viewport. If the CDN cannot be reached or WebGL initialization fails, Pathfinder falls back to the 2D grid planner; the A* and local planning features remain available. The official Three.js manual documents this ES-module/CDN setup and local-server requirement. [Three.js installation](https://threejs.org/manual/en/installation.html).
+Three.js `0.187.0`, OrbitControls, and RoomEnvironment are bundled in [`vendor/three/`](vendor/three/README.md) and loaded through the import map in `index.html`, so the 3D viewport needs no internet connection. A browser with WebGL is still required. If WebGL initialization fails, Pathfinder falls back to the 2D grid planner and shows the reason above the canvas; the A* and local planning features remain available. The only remaining network request is the page font, which falls back to system fonts offline.
 
 The browser remains an **educational simulator with an interactive 3D visualization layer**, but the repository now includes separate source adapters for ROS 2/Nav2/Gazebo and PX4 SITL. The browser itself does not command a physical vehicle. It publishes a metric local ENU mission over MQTT; a separately running bridge may then hand it to Nav2 or PX4 SITL. The adapters and their ROS-independent policy/math tests are included, but their ROS 2/Gazebo/PX4 runtime has not yet been built or launched in this environment.
 
@@ -161,7 +161,15 @@ Run the local planner and integration-policy tests in another terminal:
 npm run test:all
 ```
 
-This runs the browser algorithm tests plus the offline Gateway, Ground bridge and PX4 bridge suites. It does not launch Wokwi, Gazebo or PX4 SITL.
+This runs the browser algorithm tests, the MQTT contract and codec tests, plus the offline Gateway, Ground bridge and PX4 bridge suites. It does not launch Wokwi, Gazebo or PX4 SITL.
+
+To exercise the IoT chain itself, run the three ESP32 firmwares on this machine through the public broker:
+
+```bash
+npm run sim:iot
+```
+
+It starts Node A, Node B and the Gateway from their Wokwi source files, drives the sensors through CLEAR, BLOCKED and CAUTIOUS, and checks that the browser MQTT modules receive the risk maps and that the Gateway follows an operator command. See [`integrations/iot_roboroute_sentinel/sim/README.md`](integrations/iot_roboroute_sentinel/sim/README.md).
 
 No package installation is needed to run the browser simulator.
 
@@ -215,16 +223,19 @@ RoboticsProject/
 │   └── styles.css
 ├── assets/
 │   └── pathfinder-3d-hero.svg
+├── vendor/
+│   └── three/ (bundled Three.js 0.187.0 and addons)
 ├── tests/
 │   ├── pathfinding.test.js
-│   └── world3d-math.test.js
+│   ├── world3d-math.test.js
+│   └── integration.test.js
 ├── docs/
 │   ├── PROJECT_BRIEF_AR.md
 │   ├── SENSOR_AND_CONTROL_MODEL.md
 │   ├── ROBOROUTE_SENTINEL_BRIEF.md
 │   └── DEMO_CHECKLIST.md
 ├── integrations/
-│   ├── iot_roboroute_sentinel/ (two nodes + ESP32 Gateway Wokwi projects)
+│   ├── iot_roboroute_sentinel/ (two nodes + ESP32 Gateway Wokwi projects, plus sim/ runner)
 │   ├── ros2_ground/ (Nav2 bridge, Gazebo model/world, IoT costmap plugin)
 │   ├── px4_drone/ (PX4 SITL bridge and ENU/NED conversion)
 │   └── airsim/ (optional future backend specification)

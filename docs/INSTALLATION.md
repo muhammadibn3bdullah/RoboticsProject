@@ -7,7 +7,7 @@ Three installers are provided. Each downloads the latest repository archive, che
 - **Pathfinder only (path):** planner, 2D editor, 3D view, vehicle models and local simulated execution. The IoT panel and external integration source folders are removed.
 - **Complete project + IoT (full-iot):** complete source, two ESP32 MicroPython sensor nodes, ESP32 decision Gateway, Wokwi diagrams, MQTT bridge, ROS 2/Nav2/Gazebo and PX4 adapter sources.
 
-The lightweight installers do not create cloud Wokwi projects and do not install full ROS 2, Gazebo, Nav2, PX4 or AirSim runtimes. Those are separate simulation environments. Three.js is loaded by the browser from a CDN; the 3D view requires internet/WebGL. The 2D planner remains the fallback.
+The lightweight installers do not create cloud Wokwi projects and do not install full ROS 2, Gazebo, Nav2, PX4 or AirSim runtimes. Those are separate simulation environments. Three.js is bundled in `vendor/three/`, so the 3D view needs no internet connection, only WebGL. The 2D planner remains the fallback if WebGL is unavailable.
 
 ## Linux
 
@@ -74,6 +74,16 @@ Without arguments, each installer asks whether to install Pathfinder only or the
 ## Runtime, tests and shutdown
 
 Python 3.10+ runs the static localhost server. Node.js 20+ is optional and only runs the test suite. When Node is available, Pathfinder-only mode runs the JS planner tests; full-iot mode runs the JS, IoT Gateway, ROS 2 policy and PX4 policy tests. The project binds to 127.0.0.1 and is not exposed to the local network. Press Ctrl+C in the installer terminal to stop it.
+
+## Verifying the IoT chain locally
+
+Full-iot includes a runner that executes the three ESP32 firmware files on your computer against the same public MQTT broker:
+
+~~~bash
+npm run sim:iot
+~~~
+
+It prints the sensor timeline, the Gateway decisions, and the risk maps the browser MQTT modules receive, then reports PASS when a CLEAR map, a BLOCKED map and an operator-requested CAUTIOUS mode were all observed. Use it before a Wokwi demo, and to check the MQTT path without opening three browser windows.
 
 ## What full-iot does not automate
 
