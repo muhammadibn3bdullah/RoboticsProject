@@ -186,3 +186,23 @@ automatically: the operator presses PLAN NAVIGATION and then EXECUTE. A beacon t
 rejected a malformed payload and a beacon that reported no hazard are indistinguishable
 to the application, which is why the confirmation is stated as unconfirmed rather than
 assumed.
+
+### How a simulated reading is confirmed
+
+1. The application sends a request id with the simulated reading
+   (`req_id` in the payload, characters `a-z 0-9 - _`, at most 32).
+2. The node that accepted it publishes `roboroute.sim_ack.v1` on
+   `<prefix>/nodes/<zone>/ack` with the same id and `accepted: true`, or `false` when it
+   rejected the reading. A rejection is still an answer.
+3. The node stamps the id into its ordinary telemetry as `sim_req_id` while that reading is
+   in effect, and drops it when the 3 s window ends.
+4. The Gateway copies the id of the reading it actually used into the zone it builds:
+   `source_req_id`. This is the correlation that matters, because it proves the reading
+   reached the decision rather than only the node.
+5. The application releases a hold only for a map that carries its own id for that zone,
+   arrived after the request, with the Gateway not in PAUSE. It then recalculates the route
+   and stops there: the operator still presses PLAN NAVIGATION and EXECUTE.
+
+All of it is additive. A node that never receives a simulated reading sends no `sim_req_id`,
+an older Gateway sends no `source_req_id`, and the application simply stays held with the
+robot stopped.
