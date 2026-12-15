@@ -162,8 +162,10 @@ during a demo:
 
 A simulated reading can only make a zone more restrictive. The PIR input, the emergency
 switch and the landing switch are read from their own pins and are never affected by a
-simulated message. The app sends these only when the operator turns on the simulation
-toggle, and only while connected.
+simulated message. The app sends these only when the operator turns on the simulation toggle, and only while
+connected. That same toggle is what enables automatic re-planning when a risk map changes
+mid-drive; with it off, the published behavior is kept: the robot stops, the plan is cleared
+and the operator presses APPLY RISK MAP & RE-PLAN.
 
 Two limits to state plainly in any report or demo:
 

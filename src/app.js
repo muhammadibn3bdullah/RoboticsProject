@@ -266,6 +266,12 @@ function hasFreshGatewayRiskMap() {
 
 // An UNKNOWN zone means the Gateway has not heard from that beacon. A map like that is
 // fresh but not usable, so it blocks planning and execution rather than passing as safe.
+// One explicit opt-in covers the simulated inputs and the automatic re-plan that goes with
+// them. Off by default, so an ordinary session behaves exactly as published.
+function simulationMode() {
+  return Boolean(ui.simRange?.checked)
+}
+
 function incompleteRiskMap() {
   if (!state.mqttClient?.connected) return false
   return riskMapIncomplete(state.iotRiskZones)
@@ -1762,7 +1768,10 @@ function handleMqttMessage(topic, rawPayload) {
           ui.simulate.disabled = true
         }
       } else if (changed && state.result?.found) {
-        if (state.running && effectiveIotMode() !== 'PAUSE') {
+        // Automatic re-planning is part of the simulation opt-in. With the toggle off the
+        // published behavior is kept exactly: stop, clear the plan, wait for the operator
+        // to press APPLY RISK MAP & RE-PLAN.
+        if (state.running && effectiveIotMode() !== 'PAUSE' && simulationMode()) {
           // A live map change while driving is a hazard report from the IoT layer:
           // re-plan from the robot's current pose instead of stopping and waiting
           // for a button press.
