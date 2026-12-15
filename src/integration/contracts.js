@@ -74,7 +74,8 @@ export function normalizeRiskMap(payload, width, height) {
       ground_cost: groundCost,
       min_altitude_level: minAltitude,
       max_altitude_level: maxAltitude,
-      reason: String(zone.reason ?? 'UNSPECIFIED').slice(0, 48)
+      reason: String(zone.reason ?? 'UNSPECIFIED').slice(0, 48),
+      source_req_id: String(zone.source_req_id ?? '').slice(0, 32)
     }
   })
   const sessionId = String(payload.session_id ?? 'legacy').slice(0, 64)
@@ -184,7 +185,9 @@ export function validateOperatorCommand(value) {
 // MUD sits under the Gateway's critical-traction cut-off, ROUGH under its caution
 // threshold.
 // The grid stores terrain as a cost multiplier (ROUGH = 2, MUD = 4), so both the
-// numeric value and the name are accepted here.
+// numeric value and the name are accepted here. Simulation rule: rough ground warns,
+// mud blocks. With the Gateway's own thresholds (caution <= 35, block <= 12) the values
+// below produce exactly that.
 export const SIM_SURFACE_GRIP = { 2: 30, 4: 10, rough: 30, mud: 10 }
 
 export function simulatedGripForTerrain(kind) {
@@ -259,4 +262,14 @@ export function simAckMatches(pending, payload) {
   if (String(payload.zone ?? '') !== String(pending.zone ?? '')) return false
   if (String(payload.req_id ?? '') !== String(pending.reqId ?? '')) return false
   return typeof payload.accepted === 'boolean'
+}
+
+// True correlation: the Gateway copies the request id of the reading it actually used into
+// the zone it built. A map that carries our id proves the reading reached the decision, not
+// merely that the node received it. Older Gateways send no id, so the hold stays in place.
+export function riskMapEchoesRequest(zones, zoneId, reqId) {
+  if (!Array.isArray(zones) || !reqId) return false
+  const zone = zones.find(item => String(item?.id ?? '') === String(zoneId ?? ''))
+  if (!zone) return false
+  return String(zone.source_req_id ?? '') === String(reqId)
 }

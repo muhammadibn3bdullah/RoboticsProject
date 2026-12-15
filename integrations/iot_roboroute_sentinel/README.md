@@ -171,9 +171,10 @@ Two limits to state plainly in any report or demo:
    publish to it. A unique topic prefix, schema and range validation, and rate limits
    reduce the damage, but this broker is not a trusted control channel. A real
    deployment needs a private broker with TLS, per-device credentials and ACLs.
-2. The simulated surface mapping (ROUGH -> 30 %, MUD -> 10 %) is a demo mapping of the
-   grid's cost multipliers, not measured traction. It is not a hardware safety claim.
-   The landing switch is not driven by the application at all.
+2. The simulated surface mapping (ROUGH -> 30 %, MUD -> 10 %) is a mapping of the grid's
+   cost multipliers, not measured traction, and it is not a hardware safety claim. The
+   simulation rule is: rough ground raises a warning, mud blocks the route. The landing
+   switch is not driven by the application at all.
 
 ### Acknowledgment is unconfirmed
 

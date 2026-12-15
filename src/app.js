@@ -2,7 +2,7 @@ import { findPath, findDronePath } from './pathfinding.js'
 import { pidControlStep, chooseMpcControl, wrapAngle } from './control.js'
 import { simulateSensorScan } from './perception.js'
 import { MqttWebSocketClient } from './integration/mqtt_ws.js'
-import { buildMetricMission, buildRiskNavigationLayers, isGatewayRiskMapFresh, isPublishIntervalElapsed, normalizeRiskMap, hazardHoldAnswered, riskMapIncomplete, terrainLabel, riskMapSignature, simAckMatches, simulatedGripForTerrain, validateOperatorCommand, validateTopicPrefix } from './integration/contracts.js'
+import { buildMetricMission, buildRiskNavigationLayers, isGatewayRiskMapFresh, isPublishIntervalElapsed, normalizeRiskMap, hazardHoldAnswered, riskMapIncomplete, terrainLabel, riskMapEchoesRequest, riskMapSignature, simAckMatches, simulatedGripForTerrain, validateOperatorCommand, validateTopicPrefix } from './integration/contracts.js'
 
 const columns = 28
 const rows = 18
@@ -1738,33 +1738,31 @@ function handleMqttMessage(topic, rawPayload) {
       ui.gatewaySummary.textContent = `RoboRoute risk map #${normalized.seq} · ${normalized.mode} · ${normalized.zones.length} zone(s)`
       if (previousMode === 'PAUSE' && normalized.mode !== 'PAUSE') updateStatus('GATEWAY RESUMED · RE-PLAN BEFORE EXECUTION', 'active')
       ui.sendMission.disabled = !state.result?.found || !state.mqttClient?.connected || !hasFreshGatewayRiskMap() || effectiveIotMode() === 'PAUSE'
-      if (changed && state.result?.found) {
-        const pending = state.pendingHazard
-        // The map must arrive after the node's acknowledgment, so it cannot be a map the
-        // Gateway published before it ever saw the reading. Even then this is ordering,
-        // not proof that the Gateway used the reading; motion stays with the operator.
-        const answered = Boolean(pending && pending.acked
-          && hazardHoldAnswered({ ...pending, sentAt: pending.ackedAt ?? pending.sentAt },
-            normalized.zones, state.iotRiskReceivedAt))
-        if (pending && !answered) {
-          // A hold is released only when the node acknowledged this exact request and a
-          // map published after it names the zone we asked about. Anything else keeps the
-          // robot stopped.
+      const pending = state.pendingHazard
+      // The map must carry the id of the reading the Gateway used, which proves the reading
+      // reached the decision rather than merely the node. This is checked on every map, not
+      // only on a changed one: an echoed answer can arrive with an otherwise identical map,
+      // and a later edit may already have cleared the plan.
+      const answered = Boolean(pending && !pending.rejected
+        && riskMapEchoesRequest(normalized.zones, pending.zone, pending.reqId)
+        && hazardHoldAnswered(pending, normalized.zones, state.iotRiskReceivedAt))
+      if (pending) {
+        if (!answered) {
           updateStatus(pending.rejected
             ? 'READING REJECTED BY THE NODE · ROBOT STOPPED'
-            : 'HOLDING · WAITING FOR THE NODE ACKNOWLEDGMENT AND A FRESH MAP', pending.rejected ? 'error' : 'active')
-        } else if (pending && effectiveIotMode() !== 'PAUSE' && hasFreshGatewayRiskMap()) {
-          // A fresh map for this zone arrived. That is not a proven acknowledgment of our
-          // request, so the route is rebuilt and the wording says so; motion stays with
-          // the operator. Rebuild the route from the Gateway's map and resume from
-          // where the robot stopped. PAUSE and a stale map keep the hold latched.
+            : 'HOLDING · WAITING FOR A GATEWAY MAP THAT CARRIES THIS READING', pending.rejected ? 'error' : 'active')
+        } else if (effectiveIotMode() !== 'PAUSE' && hasFreshGatewayRiskMap()) {
           state.pendingHazard = null
           state.awaitingGatewayHazard = false
-          // Recalculate the route, never restart the motors: after a safety stop the
-          // robot moves again only when the operator presses EXECUTE TRAJECTORY.
-          replanFromRobot(performance.now(), 'ROUTE RE-CALCULATED · NODE ACKNOWLEDGED THIS REQUEST · PRESS PLAN NAVIGATION TO CONTINUE')
+          if (state.result?.found) {
+            replanFromRobot(performance.now(), 'ROUTE RE-CALCULATED · GATEWAY USED THIS READING · PRESS PLAN NAVIGATION TO CONTINUE')
+          } else {
+            updateStatus('GATEWAY USED THIS READING · PRESS PLAN NAVIGATION TO CONTINUE', 'active')
+          }
           ui.simulate.disabled = true
-        } else if (state.running && effectiveIotMode() !== 'PAUSE') {
+        }
+      } else if (changed && state.result?.found) {
+        if (state.running && effectiveIotMode() !== 'PAUSE') {
           // A live map change while driving is a hazard report from the IoT layer:
           // re-plan from the robot's current pose instead of stopping and waiting
           // for a button press.

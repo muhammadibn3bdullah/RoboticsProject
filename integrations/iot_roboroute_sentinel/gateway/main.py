@@ -5,7 +5,7 @@ import ujson
 import ubinascii
 from simple import MQTTClient
 from machine import Pin, unique_id
-from risk_engine import validate_telemetry, evaluate_zone_a, evaluate_zone_b, build_outputs
+from risk_engine import validate_telemetry, evaluate_zone_a, evaluate_zone_b, build_outputs, attach_source_request
 
 WIFI_SSID = "Wokwi-GUEST"
 WIFI_PASSWORD = ""
@@ -136,8 +136,8 @@ def main():
                 read_a = fresh_reading("zone_a", now)
                 read_b = fresh_reading("zone_b", now)
                 zones = [
-                    evaluate_zone_a(read_a, mode, distance_threshold_cm),
-                    evaluate_zone_b(read_b, mode, grip_threshold_pct),
+                    attach_source_request(evaluate_zone_a(read_a, mode, distance_threshold_cm), read_a),
+                    attach_source_request(evaluate_zone_b(read_b, mode, grip_threshold_pct), read_b),
                 ]
                 seq += 1
                 risk_map, decision = build_outputs(seq, mode, zones)

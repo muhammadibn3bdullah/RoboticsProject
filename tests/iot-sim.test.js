@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { hazardHoldAnswered, riskMapIncomplete, riskMapSignature, simAckMatches, simulatedGripForTerrain, terrainLabel } from '../src/integration/contracts.js'
+import { hazardHoldAnswered, riskMapEchoesRequest, riskMapIncomplete, riskMapSignature, simAckMatches, simulatedGripForTerrain, terrainLabel } from '../src/integration/contracts.js'
 
 const zone = (over = {}) => ({
   id: 'zone_a', state: 'CAUTION', x: 12, y: 5, radius_cells: 2, severity: 20,
@@ -89,4 +89,17 @@ test('only the node that received this request can acknowledge it', () => {
   assert.equal(simAckMatches(pending, ack({ req_id: '' })), false, 'empty request id')
   assert.equal(simAckMatches(null, ack()), false, 'no pending hold')
   assert.equal(simAckMatches(pending, null), false, 'no payload')
+})
+
+test('only a map that carries our request id proves the reading reached the decision', () => {
+  const zones = [
+    { id: 'zone_a', state: 'BLOCKED', source_req_id: 'sim-abc-1' },
+    { id: 'zone_b', state: 'CLEAR', source_req_id: '' }
+  ]
+  assert.equal(riskMapEchoesRequest(zones, 'zone_a', 'sim-abc-1'), true)
+  assert.equal(riskMapEchoesRequest(zones, 'zone_a', 'sim-abc-2'), false, 'different request')
+  assert.equal(riskMapEchoesRequest(zones, 'zone_b', 'sim-abc-1'), false, 'other zone did not use it')
+  assert.equal(riskMapEchoesRequest([], 'zone_a', 'sim-abc-1'), false, 'no zones')
+  assert.equal(riskMapEchoesRequest(zones, 'zone_a', ''), false, 'no request id')
+  assert.equal(riskMapEchoesRequest(undefined, 'zone_a', 'sim-abc-1'), false, 'no map')
 })

@@ -31,6 +31,7 @@ SIM_SURFACE_MAX_AGE_MS = 3000
 seq = 0
 simulated_grip_pct = None
 simulated_grip_at = None
+simulated_surface_req_id = None
 
 
 def connect_wifi():
@@ -54,7 +55,7 @@ def on_simulated_surface(message):
     its own pin and is never touched here, so a synthetic reading can never clear
     a real landing hazard.
     """
-    global simulated_grip_pct, simulated_grip_at
+    global simulated_grip_pct, simulated_grip_at, simulated_surface_req_id
     if not USE_SIMULATED_SURFACE:
         return
     req_id = None
@@ -72,6 +73,7 @@ def on_simulated_surface(message):
             return
         simulated_grip_pct = float(value)
         simulated_grip_at = time.ticks_ms()
+        simulated_surface_req_id = req_id
         print("Simulated surface accepted:", simulated_grip_pct)
         publish_ack(req_id, True)
     except Exception as exc:
@@ -80,12 +82,13 @@ def on_simulated_surface(message):
 
 
 def effective_grip_pct(measured):
-    global simulated_grip_pct, simulated_grip_at
+    global simulated_grip_pct, simulated_grip_at, simulated_surface_req_id
     if simulated_grip_pct is None or simulated_grip_at is None:
         return measured
     if time.ticks_diff(time.ticks_ms(), simulated_grip_at) > SIM_SURFACE_MAX_AGE_MS:
         simulated_grip_pct = None
         simulated_grip_at = None
+        simulated_surface_req_id = None
         return measured
     return min(measured, int(round(simulated_grip_pct)))
 
@@ -156,6 +159,7 @@ def main():
             seq += 1
             payload = {
                 "schema": "roboroute.telemetry.v1",
+                **({"sim_req_id": simulated_surface_req_id} if simulated_surface_req_id else {}),
                 "node_id": NODE_ID,
                 "session_id": SESSION_ID,
                 "seq": seq,

@@ -2,6 +2,7 @@ import pathlib
 import unittest
 
 from risk_engine import (
+    attach_source_request,
     build_outputs,
     evaluate_zone_a,
     evaluate_zone_b,
@@ -119,6 +120,20 @@ class RoboRouteRiskEngineTests(unittest.TestCase):
             for token in forbidden:
                 self.assertNotIn(token, text, "%s uses %s, which MicroPython does not provide" % (source.name, token))
 
+    def test_zone_carries_the_request_id_of_the_reading_it_used(self):
+        reading = {"distance_cm": 20, "presence": False, "emergency": False, "sim_req_id": "sim-abc-1"}
+        zone = attach_source_request(evaluate_zone_a(reading), reading)
+        self.assertEqual(zone["source_req_id"], "sim-abc-1")
+
+    def test_zone_without_a_simulated_reading_carries_no_request_id(self):
+        reading = {"distance_cm": 180, "presence": False, "emergency": False}
+        zone = attach_source_request(evaluate_zone_a(reading), reading)
+        self.assertEqual(zone["source_req_id"], "")
+
+    def test_stale_reading_still_carries_no_request_id(self):
+        zone = attach_source_request(evaluate_zone_a(None), None)
+        self.assertEqual(zone["state"], "UNKNOWN")
+        self.assertEqual(zone["source_req_id"], "")
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -35,6 +35,7 @@ seq = 0
 last_command_state = "UNKNOWN"
 simulated_range_cm = None
 simulated_range_at = None
+simulated_range_req_id = None
 
 
 def connect_wifi():
@@ -76,7 +77,7 @@ def on_simulated_range(message):
     PIR or the emergency switch. Readings older than SIM_RANGE_MAX_AGE_MS are
     dropped so a stopped application cannot pin the node at a fixed distance.
     """
-    global simulated_range_cm, simulated_range_at
+    global simulated_range_cm, simulated_range_at, simulated_range_req_id
     if not USE_SIMULATED_RANGE:
         return
     req_id = None
@@ -98,6 +99,7 @@ def on_simulated_range(message):
             return
         simulated_range_cm = float(value)
         simulated_range_at = time.ticks_ms()
+        simulated_range_req_id = req_id
         print("Simulated range accepted:", simulated_range_cm)
         publish_ack(req_id, True)
     except Exception as exc:
@@ -107,13 +109,14 @@ def on_simulated_range(message):
 
 def effective_distance_cm():
     """Real reading, tightened by a fresh simulated one; never loosened."""
-    global simulated_range_cm, simulated_range_at
+    global simulated_range_cm, simulated_range_at, simulated_range_req_id
     real = read_distance_cm()
     if simulated_range_cm is None or simulated_range_at is None:
         return real
     if time.ticks_diff(time.ticks_ms(), simulated_range_at) > SIM_RANGE_MAX_AGE_MS:
         simulated_range_cm = None
         simulated_range_at = None
+        simulated_range_req_id = None
         return real
     if real is None:
         return simulated_range_cm
@@ -188,6 +191,7 @@ def main():
             seq += 1
             payload = {
                 "schema": "roboroute.telemetry.v1",
+                **({"sim_req_id": simulated_range_req_id} if simulated_range_req_id else {}),
                 "node_id": NODE_ID,
                 "session_id": SESSION_ID,
                 "seq": seq,

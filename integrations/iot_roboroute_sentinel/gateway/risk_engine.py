@@ -55,6 +55,17 @@ def validate_telemetry(expected_node, payload):
     return True
 
 
+def attach_source_request(zone, reading):
+    """Carry the request id of the reading this zone was built from.
+
+    Additive and optional: a node that never received a simulated reading sends no id,
+    and the field stays an empty string, which an older browser ignores.
+    """
+    zone = dict(zone)
+    zone["source_req_id"] = (reading or {}).get("sim_req_id") or ""
+    return zone
+
+
 def _zone(zone_id, label, x, y, radius, state, severity, ground_policy,
           drone_policy, ground_cost, min_altitude, max_altitude, reason):
     return {
