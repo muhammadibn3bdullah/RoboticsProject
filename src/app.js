@@ -2,7 +2,7 @@ import { findPath, findDronePath } from './pathfinding.js'
 import { pidControlStep, chooseMpcControl, wrapAngle } from './control.js'
 import { simulateSensorScan } from './perception.js'
 import { MqttWebSocketClient } from './integration/mqtt_ws.js'
-import { buildMetricMission, buildRiskNavigationLayers, isGatewayRiskMapFresh, isPublishIntervalElapsed, normalizeRiskMap, hazardHoldAnswered, riskMapIncomplete, terrainLabel, riskMapEchoesRequest, riskMapSignature, simAckMatches, simulatedGripForTerrain, validateOperatorCommand, validateTopicPrefix } from './integration/contracts.js'
+import { buildMetricMission, buildRiskNavigationLayers, explainPlanFailure, isGatewayRiskMapFresh, isPublishIntervalElapsed, normalizeRiskMap, hazardHoldAnswered, riskMapIncomplete, terrainLabel, riskMapEchoesRequest, riskMapSignature, simAckMatches, simulatedGripForTerrain, validateOperatorCommand, validateTopicPrefix } from './integration/contracts.js'
 
 const columns = 28
 const rows = 18
@@ -65,7 +65,7 @@ function syncScene3D() {
     vehicle: state.vehicle,
     obstacles,
     terrain: terrainItems,
-    riskZones: state.iotRiskZones,
+    riskZones: appliedRiskZones(),
     riskMode: effectiveIotMode(),
     start,
     goal,
@@ -138,7 +138,10 @@ const state = {
   iotRiskSession: '',
   iotRiskSignature: '',
   iotDecision: null,
-  iotGatewayStatus: null
+  iotGatewayStatus: null,
+  planFailure: null,
+  riskMapWatchdog: 0,
+  iotLayerReleased: false
 }
 
 const ui = {
@@ -225,6 +228,10 @@ const ui = {
   gatewaySummary: document.querySelector('#gatewaySummary'),
   iotRiskZonesList: document.querySelector('#iotRiskZonesList'),
   applyIotRiskMap: document.querySelector('#applyIotRiskMapButton'),
+  releaseRiskMap: document.querySelector('#releaseRiskMapButton'),
+  planReason: document.querySelector('#planReason'),
+  emptyTitle: document.querySelector('#emptyOverlay strong'),
+  emptyDetail: document.querySelector('#emptyOverlay span'),
   simRange: document.querySelector('#simRangeToggle'),
   mapResolution: document.querySelector('#mapResolution'),
   altitudeScale: document.querySelector('#altitudeScale'),
@@ -256,7 +263,15 @@ const profileContext = ui.profileCanvas.getContext('2d')
 const IOT_RISK_STALE_AFTER_MS = 5000
 const normalizeAngle = angle => Math.atan2(Math.sin(angle), Math.cos(angle))
 
+// While the operator has released the layer, gateway zones are shown but never applied:
+// a live gateway keeps publishing, so a release that the next message undid would be no
+// recovery at all. Re-engaging is an explicit press, and reconnect restores it too.
+function appliedRiskZones() {
+  return state.iotLayerReleased ? [] : state.iotRiskZones
+}
+
 function effectiveIotMode() {
+  if (state.iotLayerReleased) return 'AUTO'
   return state.iotRiskStale ? 'PAUSE' : state.iotRiskMode
 }
 
@@ -273,12 +288,12 @@ function simulationMode() {
 }
 
 function incompleteRiskMap() {
-  if (!state.mqttClient?.connected) return false
+  if (!state.mqttClient?.connected || state.iotLayerReleased) return false
   return riskMapIncomplete(state.iotRiskZones)
 }
 
 function currentConfig(overrides = {}) {
-  const iotLayers = buildRiskNavigationLayers(state.iotRiskZones, columns, rows, effectiveIotMode())
+  const iotLayers = buildRiskNavigationLayers(appliedRiskZones(), columns, rows, effectiveIotMode())
   return {
     width: columns,
     height: rows,
@@ -300,7 +315,7 @@ function currentConfig(overrides = {}) {
 }
 
 function dronePlannerOptions(overrides = {}) {
-  const iotLayers = buildRiskNavigationLayers(state.iotRiskZones, columns, rows, effectiveIotMode())
+  const iotLayers = buildRiskNavigationLayers(appliedRiskZones(), columns, rows, effectiveIotMode())
   const effectiveObstacles = new Map([...walls].map(key => [key, wallHeights.get(key) ?? state.wallHeight]))
   for (const [key, height] of iotLayers.droneObstacles) effectiveObstacles.set(key, Math.max(effectiveObstacles.get(key) ?? 0, height))
   const windVectors = {
@@ -781,6 +796,45 @@ function updateMetrics(result) {
   ui.verticalCost.textContent = drone ? (result.verticalCost ?? 0).toFixed(2) : '—'
 }
 
+// A failed plan shows the reason in three places the operator actually looks at:
+// the result chip, the overlay on the map, and a line under the planner output. The
+// gateway risk layer is named first because a stale or partial map can block an
+// otherwise empty-looking map.
+function renderPlanFailure(failure) {
+  state.planFailure = failure
+  ui.resultMode.textContent = failure.title
+  ui.emptyTitle.textContent = failure.title
+  ui.emptyDetail.textContent = failure.detail
+  ui.planReason.textContent = failure.detail
+  ui.planReason.hidden = false
+  ui.releaseRiskMap.disabled = !state.iotRiskZones.length
+  draw()
+}
+
+function clearPlanFailure() {
+  state.planFailure = null
+  ui.planReason.textContent = ''
+  ui.planReason.hidden = true
+  ui.emptyTitle.textContent = 'NO FEASIBLE ROUTE'
+  ui.emptyDetail.textContent = 'Modify the world model and plan again'
+}
+
+function currentPlanFailure(reason = '') {
+  return explainPlanFailure({
+    reason,
+    zones: appliedRiskZones(),
+    width: columns,
+    height: rows,
+    start,
+    goal,
+    mode: state.iotRiskMode,
+    stale: state.iotRiskStale,
+    incomplete: incompleteRiskMap(),
+    paused: state.iotRiskMode === 'PAUSE',
+    prefix: state.mqttPrefix
+  })
+}
+
 function clearResult() {
   cancelAnimationFrame(state.animationFrame)
   state.result = null
@@ -805,6 +859,7 @@ function clearResult() {
   ui.empty.hidden = true
   for (const element of [ui.pathCost, ui.distanceCost, ui.turnCount, ui.nodesVisited, ui.searchTime, ui.pathSteps]) element.textContent = '—'
   ui.resultMode.textContent = 'NO ACTIVE PLAN'
+  clearPlanFailure()
   ui.droneCostMetrics.hidden = true
   ui.sensorLegend.hidden = true
   for (const element of [ui.energyCost, ui.riskCost, ui.windCost, ui.verticalCost]) element.textContent = '—'
@@ -1048,7 +1103,7 @@ function revealVisited() {
       ui.find.disabled = false
       ui.stop.disabled = true
       ui.simulate.disabled = !state.result.found
-      updateStatus(state.result.found ? 'PLAN GENERATED' : 'NO FEASIBLE ROUTE', state.result.found ? 'success' : 'error')
+      updateStatus(state.result.found ? 'PLAN GENERATED' : (state.planFailure?.title ?? 'NO FEASIBLE ROUTE'), state.result.found ? 'success' : 'error')
       ui.empty.hidden = state.result.found
     }
   }
@@ -1069,10 +1124,9 @@ function search() {
     ui.exportRoute.disabled = true
     ui.sendMission.disabled = true
     ui.empty.hidden = false
-    updateStatus(state.iotRiskStale
-      ? 'GATEWAY RISK MAP STALE · FAIL-CLOSED STOP'
-      : (incompleteRiskMap() ? 'GATEWAY RISK MAP INCOMPLETE · UNKNOWN ZONE · NAVIGATION BLOCKED' : 'GATEWAY PAUSE · ALL NAVIGATION BLOCKED'), 'error')
-    draw()
+    const failure = currentPlanFailure()
+    renderPlanFailure(failure)
+    updateStatus(failure.title, 'error')
     return
   }
   const config = currentConfig()
@@ -1080,6 +1134,8 @@ function search() {
     ? findDronePath(dronePlannerOptions({ start, goal, algorithm: config.algorithm }))
     : findPath(config)
   updateMetrics(state.result)
+  if (state.result.found) clearPlanFailure()
+  else renderPlanFailure(currentPlanFailure(state.result.reason))
   ui.exportRoute.disabled = !state.result.found
   ui.sendMission.disabled = !state.result.found || !state.mqttClient?.connected || !hasFreshGatewayRiskMap() || effectiveIotMode() === 'PAUSE'
   updateStatus(state.vehicle === 'drone' ? 'SEARCHING 3D FLIGHT VOLUME' : 'SEARCHING GROUND MAP', 'active')
@@ -1682,6 +1738,7 @@ function renderIoTRiskZones() {
     })
   }
   ui.applyIotRiskMap.disabled = state.iotRiskZones.length === 0
+  ui.releaseRiskMap.disabled = state.iotRiskZones.length === 0
   draw()
 }
 
@@ -1734,6 +1791,8 @@ function handleMqttMessage(topic, rawPayload) {
       const baseline = !state.iotRiskSignature
       const hasUnknownZone = normalized.zones.some(zone => zone.state === 'UNKNOWN')
       const changed = !baseline && !hasUnknownZone && signature !== state.iotRiskSignature
+      clearTimeout(state.riskMapWatchdog)
+      state.riskMapWatchdog = 0
       state.iotRiskSeq = normalized.seq
       state.iotRiskZones = normalized.zones
       state.iotRiskMode = normalized.mode
@@ -1741,6 +1800,13 @@ function handleMqttMessage(topic, rawPayload) {
       state.iotRiskStale = false
       state.iotRiskSignature = signature
       renderIoTRiskZones()
+      if (state.iotLayerReleased) {
+        // Shown for information only: the operator released the layer, and a map that
+        // silently re-applied itself would make the release useless against a live gateway.
+        ui.gatewaySummary.textContent = `Risk layer RELEASED · gateway map #${normalized.seq} (${normalized.mode}, ${normalized.zones.length} zone(s)) not applied · press RE-ENGAGE RISK LAYER`
+        ui.sendMission.disabled = true
+        return
+      }
       ui.gatewaySummary.textContent = `RoboRoute risk map #${normalized.seq} · ${normalized.mode} · ${normalized.zones.length} zone(s)`
       if (previousMode === 'PAUSE' && normalized.mode !== 'PAUSE') updateStatus('GATEWAY RESUMED · RE-PLAN BEFORE EXECUTION', 'active')
       ui.sendMission.disabled = !state.result?.found || !state.mqttClient?.connected || !hasFreshGatewayRiskMap() || effectiveIotMode() === 'PAUSE'
@@ -1832,6 +1898,14 @@ async function connectMqtt() {
     client.subscribe(`${prefix}/nodes/zone_a/ack`)
     client.subscribe(`${prefix}/nodes/zone_b/ack`)
     ui.gatewaySummary.textContent = `Connected · subscribed to ${prefix}/gateway/{risk_map,decision,status}`
+    // A prefix mismatch is the quiet failure mode: MQTT is up, nothing ever arrives, and the
+    // page looks healthy. Say so instead of waiting for the operator to guess.
+    clearTimeout(state.riskMapWatchdog)
+    state.riskMapWatchdog = setTimeout(() => {
+      if (!state.mqttClient?.connected || state.iotRiskReceivedAt) return
+      ui.gatewaySummary.textContent = `Connected to ${url} but no risk map arrived on ${prefix}/gateway/risk_map within 8 s. The Wokwi gateway publishes on its own TOPIC_PREFIX; both must match (z1337).`
+      updateStatus('MQTT CONNECTED · NO GATEWAY RISK MAP · CHECK THE TOPIC PREFIX', 'error')
+    }, 8000)
   } catch (error) {
     state.mqttClient = null
     setMqttState('error', error.message)
@@ -1841,7 +1915,13 @@ async function connectMqtt() {
 function disconnectMqtt() {
   state.mqttClient?.disconnect()
   state.mqttClient = null
-  setMqttState('disconnected', 'MQTT disconnected. Local planning remains available.')
+  clearTimeout(state.riskMapWatchdog)
+  state.riskMapWatchdog = 0
+  setMqttState('disconnected', 'MQTT disconnected. The gateway risk layer was released; local planning is available again.')
+  releaseGatewayRiskLayer('IOT LAYER RELEASED · LOCAL PLANNING AVAILABLE')
+  state.iotLayerReleased = false
+  ui.releaseRiskMap.textContent = 'RELEASE RISK LAYER'
+  ui.releaseRiskMap.disabled = true
 }
 
 function publishMetricMission() {
@@ -1932,14 +2012,55 @@ function compareAlgorithms() {
 }
 
 
+// The gateway risk layer is an overlay, not part of the map. Dropping it is an explicit
+// operator action: the zones, the staleness flag and any pending hazard hold all go, the
+// local world model is left untouched, and planning works again. Fail-closed semantics are
+// unchanged while the layer is engaged; this is the way out of a stale or partial map
+// without reloading the page.
+function releaseGatewayRiskLayer(reason) {
+  const hadLayer = state.iotRiskZones.length > 0 || state.iotRiskStale || Boolean(state.iotRiskReceivedAt) || state.iotLayerReleased
+  state.iotLayerReleased = true
+  ui.releaseRiskMap.textContent = 'RE-ENGAGE RISK LAYER'
+  state.iotRiskZones = []
+  state.iotRiskMode = 'AUTO'
+  state.iotRiskReceivedAt = 0
+  state.iotRiskStale = false
+  state.iotRiskSeq = -1
+  state.iotRiskSession = ''
+  state.iotRiskSignature = ''
+  state.pendingHazard = null
+  state.awaitingGatewayHazard = false
+  renderIoTRiskZones()
+  ui.sendMission.disabled = true
+  if (!hadLayer) return false
+  const message = reason || 'RISK LAYER RELEASED · LOCAL PLANNING ONLY'
+  ui.gatewaySummary.textContent = state.mqttClient?.connected
+    ? `${message} · gateway maps are still shown but not applied; press RE-ENGAGE RISK LAYER to apply them again`
+    : `${message} · MQTT offline`
+  updateStatus(message, 'active')
+  draw()
+  return true
+}
+
+function reengageGatewayRiskLayer() {
+  state.iotLayerReleased = false
+  ui.releaseRiskMap.textContent = 'RELEASE RISK LAYER'
+  ui.releaseRiskMap.disabled = state.iotRiskZones.length === 0
+  updateStatus('RISK LAYER RE-ENGAGED · PRESS PLAN NAVIGATION', 'active')
+  ui.gatewaySummary.textContent = 'Risk layer re-engaged. Gateway zones apply to navigation again.'
+  renderIoTRiskZones()
+}
+
 function markIoTRiskMapStale() {
+  if (state.iotLayerReleased) return false
   if (!state.iotRiskReceivedAt || state.iotRiskStale) return false
   if (hasFreshGatewayRiskMap()) return false
   state.iotRiskStale = true
   if (state.running) stopAnimation()
   clearResult()
   ui.sendMission.disabled = true
-  ui.gatewaySummary.textContent = 'Gateway risk map stale (>5s). Navigation is fail-closed until fresh telemetry returns.'
+  ui.releaseRiskMap.disabled = !state.iotRiskZones.length
+  ui.gatewaySummary.textContent = 'Gateway risk map stale (>5 s). Navigation is fail-closed until fresh telemetry returns; press RELEASE RISK LAYER to plan locally.'
   updateStatus('GATEWAY RISK MAP STALE · NAVIGATION BLOCKED', 'error')
   draw()
   return true
@@ -1955,6 +2076,17 @@ ui.applyIotRiskMap.addEventListener('click', () => {
   if (!state.iotRiskZones.length) return
   search()
   updateStatus('PATH RE-PLANNED WITH GATEWAY RISK MAP', 'success')
+})
+ui.releaseRiskMap.addEventListener('click', () => {
+  if (state.iotLayerReleased) {
+    reengageGatewayRiskLayer()
+    return
+  }
+  if (!releaseGatewayRiskLayer('RISK LAYER RELEASED · LOCAL PLANNING ONLY')) {
+    updateStatus('NO GATEWAY RISK LAYER TO RELEASE', 'idle')
+    return
+  }
+  if (!state.result?.found) updateStatus('RISK LAYER RELEASED · PRESS PLAN NAVIGATION', 'active')
 })
 ui.find.addEventListener('click', search)
 ui.simulate.addEventListener('click', simulate)

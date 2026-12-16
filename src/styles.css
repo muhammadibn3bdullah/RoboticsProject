@@ -266,6 +266,8 @@ input[type="range"]::-moz-range-thumb { width: 9px; height: 9px; border: 2px sol
 .sensor-legend i { width: 10px; height: 10px; display: inline-block; border: 1px dashed rgba(111,184,255,.7); border-radius: 50%; }
 
 .control-note { margin: 7px 0 10px; color: #71859a; font-size: 11px; line-height: 1.6; }
+.plan-reason { margin: 9px 0 0; padding: 9px 11px; border: 1px solid rgba(255,116,135,.3); border-radius: 7px; background: rgba(255,116,135,.06); color: #f0b9c2; font: 10px/1.6 var(--mono); }
+.plan-reason[hidden] { display: none; }
 .sensor-readout { display: flex; justify-content: space-between; align-items: center; margin-top: 10px; padding: 9px 0 2px; border-top: 1px solid var(--line); color: #9aabbd; font: 8px var(--mono); letter-spacing: .1em; }
 .sensor-readout strong { color: #8ed7ff; font-size: 15px; font-weight: 400; }
 #scanButton { margin-top: 8px; }
