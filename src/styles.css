@@ -319,3 +319,33 @@ input[type="range"]::-moz-range-thumb { width: 9px; height: 9px; border: 2px sol
 @media (prefers-reduced-motion: reduce) {
   .scene-hud-dot { box-shadow: none; }
 }
+
+/* --- scene-centred layout with a controls drawer --- */
+.intro { display: none; }
+main { padding: 16px 0 18px; }
+.app-shell { width: min(100% - 40px, 1800px); }
+.workspace { grid-template-columns: minmax(0, 1fr); gap: 0; }
+.map-panel { height: calc(100vh - 178px); min-height: 440px; display: flex; flex-direction: column; }
+.map-panel > .panel-head,
+.map-panel > .map-footer,
+.map-panel > .map-hint,
+.map-panel > .drone-profile { flex: 0 0 auto; }
+.canvas-wrap { flex: 1 1 auto; height: auto; min-height: 0; }
+.control-column { position: fixed; top: 0; right: 0; bottom: 0; width: 390px; max-width: 94vw; z-index: 60; padding: 18px; overflow-y: auto; background: rgba(6, 11, 19, 0.985); border-left: 1px solid var(--line); box-shadow: -30px 0 70px rgba(0, 0, 0, 0.5); transform: translateX(105%); transition: transform 220ms ease; }
+body.drawer-open .control-column { transform: translateX(0); }
+.drawer-backdrop { position: fixed; inset: 0; z-index: 55; background: rgba(3, 7, 12, 0.62); backdrop-filter: blur(2px); }
+.drawer-backdrop[hidden] { display: none; }
+.drawer-toggle { order: -1; }
+@media (max-width: 1050px) {
+  .workspace { grid-template-columns: minmax(0, 1fr); }
+  .map-panel { height: calc(100vh - 112px); }
+}
+
+/* drawer header + range captions */
+.drawer-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 2px 2px 12px; font-family: var(--mono); font-size: 11px; letter-spacing: 0.14em; color: #91a2b5; }
+.drawer-close { width: 30px; height: 30px; border-radius: 8px; border: 1px solid var(--line); background: rgba(255, 255, 255, 0.04); color: #cfe0ee; font-size: 18px; line-height: 1; cursor: pointer; }
+.drawer-close:hover { background: rgba(255, 255, 255, 0.1); }
+.control-column { padding-bottom: 28px; }
+.range-caption { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; margin: 6px 0 12px; font-family: var(--mono); font-size: 10px; letter-spacing: 0.08em; color: #6f8298; }
+.range-caption span { white-space: nowrap; }
+@media (max-width: 1050px) { .control-column { width: 340px; } }
