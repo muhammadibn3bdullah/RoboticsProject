@@ -273,3 +273,101 @@ export function riskMapEchoesRequest(zones, zoneId, reqId) {
   if (!zone) return false
   return String(zone.source_req_id ?? '') === String(reqId)
 }
+
+// A failed plan has to say why. The planner's own codes (endpoint-blocked, no-route,
+// no-safe-flight-corridor) describe the search, not the gateway risk layer, which is the
+// part an operator can usually change. This report reduces the current risk layer to the
+// facts a message needs: whether it pauses everything, which zones block cells, and
+// whether the start or the goal sits inside one of them.
+export function riskLayerReport(zones, width, height, start, goal, mode = 'AUTO') {
+  const list = Array.isArray(zones) ? zones : []
+  if (!Number.isFinite(width) || !Number.isFinite(height)) {
+    return { paused: false, blockedCells: 0, blockedZoneIds: [], unknownZoneIds: [], startBlocked: false, goalBlocked: false, startZoneIds: [], goalZoneIds: [] }
+  }
+  const layers = buildRiskNavigationLayers(list, width, height, mode)
+  const covers = (zone, point) => {
+    if (!point) return false
+    const dx = Number(point.x) - Number(zone.x)
+    const dy = Number(point.y) - Number(zone.y)
+    const radius = Number(zone.radius_cells)
+    return Number.isFinite(dx) && Number.isFinite(dy) && Number.isFinite(radius) && dx * dx + dy * dy <= radius * radius
+  }
+  const blocked = list.filter(zone => String(zone?.state ?? '') === 'BLOCKED')
+  const unknown = list.filter(zone => String(zone?.state ?? 'UNKNOWN') === 'UNKNOWN')
+  const startKey = start ? `${start.x},${start.y}` : ''
+  const goalKey = goal ? `${goal.x},${goal.y}` : ''
+  return {
+    paused: layers.paused,
+    blockedCells: layers.groundBlocked.size,
+    blockedZoneIds: blocked.map(zone => String(zone.id)),
+    unknownZoneIds: unknown.map(zone => String(zone.id)),
+    startBlocked: Boolean(startKey && layers.groundBlocked.has(startKey)),
+    goalBlocked: Boolean(goalKey && layers.groundBlocked.has(goalKey)),
+    startZoneIds: blocked.filter(zone => covers(zone, start)).map(zone => String(zone.id)),
+    goalZoneIds: blocked.filter(zone => covers(zone, goal)).map(zone => String(zone.id))
+  }
+}
+
+const PLANNER_FAILURE_TITLES = {
+  'endpoint-blocked': 'START OR GOAL IS BLOCKED',
+  'no-route': 'NO ROUTE THROUGH THE CURRENT MAP',
+  'no-safe-flight-corridor': 'NO SAFE FLIGHT CORRIDOR'
+}
+
+const PLANNER_FAILURE_DETAILS = {
+  'endpoint-blocked': 'The start or the goal cell is a wall, outside the grid, or inside the robot footprint clearance. Move the marker, clear the cell, or lower the clearance.',
+  'no-route': 'The planner expanded the reachable map without reaching the goal. Clear a wall, lower the footprint clearance, or move the goal.',
+  'no-safe-flight-corridor': 'No altitude corridor keeps the required clearance from the obstacles and risk zones. Lower the airborne clearance, raise the ceiling, or move the goal.'
+}
+
+// One short title for the result chip and one sentence the operator can act on. The
+// gateway risk layer is named before the planner reason because it is both the usual
+// cause of a failure on an empty-looking map and the part the operator can change.
+export function explainPlanFailure({
+  reason = '', zones = [], width, height, start, goal, mode = 'AUTO',
+  stale = false, incomplete = false, paused = false, prefix = ''
+} = {}) {
+  const report = riskLayerReport(zones, width, height, start, goal, mode)
+  const names = ids => (ids.length ? ids.join(', ') : 'a beacon')
+  const where = prefix ? ` on ${prefix}` : ''
+  if (paused || report.paused) {
+    return {
+      code: 'gateway-pause',
+      title: 'GATEWAY PAUSE · NAVIGATION BLOCKED',
+      detail: 'The gateway is in PAUSE mode, so every ground cell is treated as blocked. Send set_mode AUTO or CAUTIOUS, or release the risk layer to plan locally.'
+    }
+  }
+  if (stale) {
+    return {
+      code: 'risk-map-stale',
+      title: 'GATEWAY RISK MAP STALE',
+      detail: `No gateway map arrived for more than 5 s${where}, so navigation stays fail-closed. Reconnect MQTT, or release the risk layer to plan locally.`
+    }
+  }
+  if (incomplete || report.unknownZoneIds.length) {
+    return {
+      code: 'risk-map-incomplete',
+      title: 'RISK MAP INCOMPLETE · UNKNOWN ZONE',
+      detail: `The gateway has not heard from ${names(report.unknownZoneIds)} yet, so its map is not usable. Start that node, or release the risk layer to plan locally.`
+    }
+  }
+  if (report.startBlocked || report.goalBlocked) {
+    const which = report.startBlocked ? 'START' : 'GOAL'
+    const zonesAt = report.startBlocked ? report.startZoneIds : report.goalZoneIds
+    return {
+      code: 'endpoint-in-risk-zone',
+      title: `${which} IS INSIDE A GATEWAY BLOCKED ZONE`,
+      detail: `${which === 'START' ? 'The robot' : 'The goal'} sits inside ${zonesAt.length ? zonesAt.join(', ') : 'a blocked risk zone'}. Move it, or clear the hazard on the node that reported it.`
+    }
+  }
+  if (report.blockedCells > 0 && report.blockedZoneIds.length) {
+    return {
+      code: 'risk-zones-block-route',
+      title: 'GATEWAY ZONES BLOCK THE CORRIDOR',
+      detail: `${report.blockedZoneIds.join(', ')} block ${report.blockedCells} cells between start and goal. Move the robot, choose another goal, or clear the hazard at the node.`
+    }
+  }
+  const title = PLANNER_FAILURE_TITLES[reason] ?? 'NO FEASIBLE ROUTE'
+  const detail = PLANNER_FAILURE_DETAILS[reason] ?? 'The planner found no route. Change the world model and plan again.'
+  return { code: reason || 'no-route', title, detail }
+}
