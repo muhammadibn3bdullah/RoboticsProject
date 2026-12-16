@@ -11,7 +11,7 @@ WIFI_SSID = "Wokwi-GUEST"
 WIFI_PASSWORD = ""
 MQTT_BROKER = "broker.emqx.io"
 MQTT_PORT = 1883
-TOPIC_PREFIX = "cs412/roboroute_sentinel/team_demo_7f31"  # Match both nodes and Pathfinder.
+TOPIC_PREFIX = "z1337"  # Match both nodes and Pathfinder.
 CLIENT_ID = "rrs-gateway-7f31"
 STALE_AFTER_MS = 5000
 PUBLISH_INTERVAL_MS = 1000
@@ -36,15 +36,27 @@ last_command_state = {"zone_a": None, "zone_b": None}
 
 
 def connect_wifi():
+    """Join Wokwi-GUEST and keep trying until the simulated access point is up.
+
+    Wokwi's virtual Wi-Fi can take 20-40s to associate on a cold start. Raising
+    here used to halt the board before MQTT ever ran, so the node went silent.
+    """
     wlan = network.WLAN(network.STA_IF)
     wlan.active(True)
-    if not wlan.isconnected():
-        wlan.connect(WIFI_SSID, WIFI_PASSWORD)
+    attempt = 0
+    while not wlan.isconnected():
+        attempt += 1
+        print("Wi-Fi connect attempt", attempt)
+        try:
+            wlan.connect(WIFI_SSID, WIFI_PASSWORD)
+        except Exception as exc:
+            print("Wi-Fi connect error:", exc)
         deadline = time.ticks_add(time.ticks_ms(), 15000)
         while not wlan.isconnected() and time.ticks_diff(deadline, time.ticks_ms()) > 0:
             time.sleep_ms(250)
-    if not wlan.isconnected():
-        raise RuntimeError("Wi-Fi connection timeout")
+        if not wlan.isconnected():
+            print("Wi-Fi not up yet; retrying")
+            time.sleep_ms(500)
     print("Gateway Wi-Fi connected", wlan.ifconfig())
 
 
@@ -122,11 +134,18 @@ def publish_node_command(client, node_id, state):
 def main():
     global seq, last_publish
     connect_wifi()
-    client = MQTTClient(CLIENT_ID, MQTT_BROKER, port=MQTT_PORT, keepalive=45)
-    client.set_callback(on_message)
-    client.connect()
-    client.subscribe((TOPIC_PREFIX + "/nodes/+/telemetry").encode())
-    client.subscribe((TOPIC_PREFIX + "/browser/command").encode())
+    client = None
+    while client is None:
+        try:
+            client = MQTTClient(CLIENT_ID, MQTT_BROKER, port=MQTT_PORT, keepalive=45)
+            client.set_callback(on_message)
+            client.connect()
+            client.subscribe((TOPIC_PREFIX + "/nodes/+/telemetry").encode())
+            client.subscribe((TOPIC_PREFIX + "/browser/command").encode())
+        except Exception as exc:
+            print("MQTT connect failed:", exc, "- retrying in 3s")
+            client = None
+            time.sleep(3)
     print("RoboRoute Gateway online. Prefix:", TOPIC_PREFIX)
     while True:
         try:
