@@ -39,15 +39,27 @@ simulated_range_req_id = None
 
 
 def connect_wifi():
+    """Join Wokwi-GUEST and keep trying until the simulated access point is up.
+
+    Wokwi's virtual Wi-Fi can take 20-40s to associate on a cold start. Raising
+    here used to halt the board before MQTT ever ran, so the node went silent.
+    """
     wlan = network.WLAN(network.STA_IF)
     wlan.active(True)
-    if not wlan.isconnected():
-        wlan.connect(WIFI_SSID, WIFI_PASSWORD)
+    attempt = 0
+    while not wlan.isconnected():
+        attempt += 1
+        print("Wi-Fi connect attempt", attempt)
+        try:
+            wlan.connect(WIFI_SSID, WIFI_PASSWORD)
+        except Exception as exc:
+            print("Wi-Fi connect error:", exc)
         deadline = time.ticks_add(time.ticks_ms(), 15000)
         while not wlan.isconnected() and time.ticks_diff(deadline, time.ticks_ms()) > 0:
             time.sleep_ms(250)
-    if not wlan.isconnected():
-        raise RuntimeError("Wi-Fi connection timeout")
+        if not wlan.isconnected():
+            print("Wi-Fi not up yet; retrying")
+            time.sleep_ms(500)
     print("Wi-Fi connected", wlan.ifconfig())
 
 
@@ -174,12 +186,19 @@ def main():
     global seq
     connect_wifi()
     global _ack_client
-    client = MQTTClient(CLIENT_ID, MQTT_BROKER, port=MQTT_PORT, keepalive=45)
+    client = None
+    while client is None:
+        try:
+            client = MQTTClient(CLIENT_ID, MQTT_BROKER, port=MQTT_PORT, keepalive=45)
+            client.set_callback(on_command)
+            client.connect()
+            client.subscribe((TOPIC_PREFIX + "/nodes/zone_a/command").encode())
+            client.subscribe((TOPIC_PREFIX + SIM_RANGE_SUFFIX).encode())
+        except Exception as exc:
+            print("MQTT connect failed:", exc, "- retrying in 3s")
+            client = None
+            time.sleep(3)
     _ack_client = client
-    client.set_callback(on_command)
-    client.connect()
-    client.subscribe((TOPIC_PREFIX + "/nodes/zone_a/command").encode())
-    client.subscribe((TOPIC_PREFIX + SIM_RANGE_SUFFIX).encode())
     telemetry_topic = (TOPIC_PREFIX + "/nodes/zone_a/telemetry").encode()
     print("Node A online; telemetry interval=1s")
     while True:
