@@ -4,9 +4,11 @@ import test from 'node:test'
 import {
   buildMetricMission,
   buildRiskNavigationLayers,
+  explainPlanFailure,
   isGatewayRiskMapFresh,
   isPublishIntervalElapsed,
   normalizeRiskMap,
+  riskLayerReport,
   validateOperatorCommand,
   validateTopicPrefix
 } from '../src/integration/contracts.js'
@@ -317,4 +319,60 @@ test('MQTT client: packets split across frames are reassembled', async () => {
   socket.deliver(packet.slice(5))
   assert.deepEqual(received, [['cs412/team/gateway/status', '{"online":true}']])
   client.disconnect()
+})
+
+// An empty risk layer must not block anything: the default world plans normally with no
+// gateway connected, which is what a cold page load looks like.
+test('plan failure: an empty risk layer blocks nothing and reports no zones', () => {
+  const report = riskLayerReport([], WIDTH, HEIGHT, { x: 2, y: 9 }, { x: 25, y: 9 }, 'AUTO')
+  assert.equal(report.paused, false)
+  assert.equal(report.blockedCells, 0)
+  assert.equal(report.startBlocked, false)
+  assert.equal(report.goalBlocked, false)
+  const failure = explainPlanFailure({ reason: 'no-route', zones: [], width: WIDTH, height: HEIGHT, start: { x: 2, y: 9 }, goal: { x: 25, y: 9 } })
+  assert.equal(failure.code, 'no-route')
+  assert.match(failure.title, /NO ROUTE/)
+  assert.match(failure.detail, /wall|clearance/)
+})
+
+test('plan failure: a stale map is named, with the way out', () => {
+  const zones = normalizeRiskMap(riskMap(), WIDTH, HEIGHT).zones
+  const failure = explainPlanFailure({ zones, width: WIDTH, height: HEIGHT, start: { x: 2, y: 9 }, goal: { x: 25, y: 9 }, stale: true, prefix: 'z1337' })
+  assert.equal(failure.code, 'risk-map-stale')
+  assert.match(failure.title, /STALE/)
+  assert.match(failure.detail, /release the risk layer/i)
+  assert.match(failure.detail, /z1337/)
+})
+
+test('plan failure: an UNKNOWN zone names the beacon that has not reported', () => {
+  const zones = normalizeRiskMap(riskMap({ zones: [zone({ id: 'zone_b', state: 'UNKNOWN' })] }), WIDTH, HEIGHT).zones
+  const failure = explainPlanFailure({ zones, width: WIDTH, height: HEIGHT, start: { x: 2, y: 9 }, goal: { x: 25, y: 9 }, incomplete: true })
+  assert.equal(failure.code, 'risk-map-incomplete')
+  assert.match(failure.detail, /zone_b/)
+})
+
+test('plan failure: a blocked zone on the corridor is named with its cell count', () => {
+  const zones = normalizeRiskMap(riskMap(), WIDTH, HEIGHT).zones
+  const report = riskLayerReport(zones, WIDTH, HEIGHT, { x: 2, y: 9 }, { x: 25, y: 9 }, 'AUTO')
+  assert.ok(report.blockedCells > 0)
+  assert.deepEqual(report.blockedZoneIds, ['zone_a'])
+  const failure = explainPlanFailure({ reason: 'no-route', zones, width: WIDTH, height: HEIGHT, start: { x: 2, y: 9 }, goal: { x: 25, y: 9 } })
+  assert.equal(failure.code, 'risk-zones-block-route')
+  assert.match(failure.detail, /zone_a/)
+})
+
+test('plan failure: a start inside a blocked zone says so instead of blaming the planner', () => {
+  const zones = normalizeRiskMap(riskMap({ zones: [zone({ x: 2, y: 9, radius_cells: 2 })] }), WIDTH, HEIGHT).zones
+  const report = riskLayerReport(zones, WIDTH, HEIGHT, { x: 2, y: 9 }, { x: 25, y: 9 }, 'AUTO')
+  assert.equal(report.startBlocked, true)
+  assert.deepEqual(report.startZoneIds, ['zone_a'])
+  const failure = explainPlanFailure({ reason: 'endpoint-blocked', zones, width: WIDTH, height: HEIGHT, start: { x: 2, y: 9 }, goal: { x: 25, y: 9 } })
+  assert.equal(failure.code, 'endpoint-in-risk-zone')
+  assert.match(failure.title, /START IS INSIDE/)
+})
+
+test('plan failure: gateway PAUSE outranks every other reason', () => {
+  const failure = explainPlanFailure({ reason: 'no-route', zones: [], width: WIDTH, height: HEIGHT, start: { x: 2, y: 9 }, goal: { x: 25, y: 9 }, paused: true })
+  assert.equal(failure.code, 'gateway-pause')
+  assert.match(failure.title, /PAUSE/)
 })
