@@ -10,7 +10,7 @@ WIFI_SSID = "Wokwi-GUEST"
 WIFI_PASSWORD = ""
 MQTT_BROKER = "broker.emqx.io"
 MQTT_PORT = 1883
-TOPIC_PREFIX = "cs412/roboroute_sentinel/team_demo_7f31"  # Change to your unique team prefix.
+TOPIC_PREFIX = "z1337"  # Change to your unique team prefix.
 NODE_ID = "zone_a"
 CLIENT_ID = "rrs-zone-a-7f31"
 SESSION_ID = ubinascii.hexlify(unique_id()).decode() + "-" + str(time.ticks_ms())
@@ -191,7 +191,7 @@ def main():
             seq += 1
             payload = {
                 "schema": "roboroute.telemetry.v1",
-                **({"sim_req_id": simulated_range_req_id} if simulated_range_req_id else {}),
+                # sim_req_id is added after the payload is built (MicroPython has no dict unpacking).
                 "node_id": NODE_ID,
                 "session_id": SESSION_ID,
                 "seq": seq,
@@ -199,6 +199,8 @@ def main():
                 "presence": presence,
                 "emergency": emergency,
             }
+            if simulated_range_req_id:
+                payload["sim_req_id"] = simulated_range_req_id
             client.publish(telemetry_topic, ujson.dumps(payload).encode())
             print("TX", payload)
             time.sleep(1)
