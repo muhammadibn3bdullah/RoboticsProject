@@ -43,6 +43,7 @@
               <h2>Navigation field <span class="map-dimensions" id="mapDimensions">28 × 18 CELLS</span></h2>
             </div>
             <div class="map-actions">
+              <button class="icon-button drawer-toggle" id="drawerToggle" aria-controls="controlDrawer" aria-expanded="false" title="Show or hide the controls" aria-label="Show or hide the controls">☰</button>
               <div class="view-switch" role="group" aria-label="World view">
                 <button class="view-option active" data-view="3d" aria-pressed="true">3D SCENE</button>
                 <button class="view-option" data-view="grid" aria-pressed="false">2D GRID</button>
@@ -81,7 +82,12 @@
           </section>
         </div>
 
-        <aside class="control-column">
+        <div class="drawer-backdrop" id="drawerBackdrop" hidden></div>
+        <aside class="control-column" id="controlDrawer">
+          <div class="drawer-head">
+            <span>CONTROLS</span>
+            <button class="drawer-close" id="drawerClose" type="button" aria-label="Close controls" title="Close controls">×</button>
+          </div>
           <section class="panel control-panel">
             <div class="panel-kicker">MISSION CONFIGURATION</div>
             <h2>World & planner</h2>
@@ -296,5 +302,23 @@
   }
   </script>
   <script type="module" src="src/app.js"></script>
+  <script>
+    (() => {
+      const body = document.body;
+      const btn = document.getElementById('drawerToggle');
+      const back = document.getElementById('drawerBackdrop');
+      if (!btn || !back) return;
+      const set = open => {
+        body.classList.toggle('drawer-open', open);
+        btn.setAttribute('aria-expanded', String(open));
+        back.hidden = !open;
+      };
+      btn.addEventListener('click', () => set(!body.classList.contains('drawer-open')));
+      const closeBtn = document.getElementById('drawerClose');
+      if (closeBtn) closeBtn.addEventListener('click', () => set(false));
+      back.addEventListener('click', () => set(false));
+      document.addEventListener('keydown', e => { if (e.key === 'Escape') set(false); });
+    })();
+  </script>
 </body>
 </html>
