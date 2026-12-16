@@ -210,7 +210,7 @@
             <label class="integration-label" for="mqttUrl">BROKER WEBSOCKET URL</label>
             <input class="integration-input" id="mqttUrl" value="wss://broker.emqx.io:8084/mqtt" spellcheck="false" autocomplete="off">
             <label class="integration-label" for="mqttPrefix">TEAM TOPIC PREFIX</label>
-            <input class="integration-input" id="mqttPrefix" value="cs412/roboroute_sentinel/team_demo_7f31" spellcheck="false" autocomplete="off">
+            <input class="integration-input" id="mqttPrefix" value="z1337" spellcheck="false" autocomplete="off">
             <div class="integration-actions">
               <button class="secondary-button" id="mqttConnectButton">CONNECT MQTT</button>
               <button class="utility-button" id="mqttDisconnectButton" disabled>DISCONNECT</button>
@@ -218,7 +218,10 @@
             <p class="control-note">Gateway fuses the ESP32 beacons into dynamic hazard zones. Pathfinder applies those zones as ground obstacles / risk costs and altitude-aware drone restrictions.</p>
             <div class="gateway-card" id="gatewaySummary">Waiting for Gateway risk map and safety decisions.</div>
             <div id="iotRiskZonesList" class="iot-targets" aria-live="polite"><span class="empty-targets">No IoT risk zones received.</span></div>
-            <button class="utility-button" id="applyIotRiskMapButton" disabled>APPLY RISK MAP & RE-PLAN</button>
+            <div class="integration-actions">
+              <button class="utility-button" id="applyIotRiskMapButton" disabled>APPLY RISK MAP &amp; RE-PLAN</button>
+              <button class="utility-button" id="releaseRiskMapButton" disabled>RELEASE RISK LAYER</button>
+            </div>
             <label class="control-note" style="display:flex;gap:8px;align-items:center;margin-top:10px">
               <input type="checkbox" id="simRangeToggle">
               SIMULATION MODE · SEND MAP EDITS TO THE NODES AND RE-PLAN AUTOMATICALLY
@@ -255,6 +258,7 @@
 
       <section class="results-section">
         <div class="section-heading"><div><div class="panel-kicker">PLANNER OUTPUT</div><h2>Mission telemetry</h2></div><span class="result-mode" id="resultMode">NO ACTIVE PLAN</span></div>
+        <p class="plan-reason" id="planReason" hidden></p>
         <div class="metrics-grid">
           <div class="metric-panel panel"><span>PLANNED COST</span><strong id="pathCost">—</strong><small id="metricCostNote">terrain + motion + turns</small></div>
           <div class="metric-panel panel"><span id="metricDistanceLabel">GEOMETRIC DISTANCE</span><strong id="distanceCost">—</strong><small>grid cells travelled</small></div>
