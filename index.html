@@ -226,6 +226,12 @@
               <input type="checkbox" id="simRangeToggle">
               SIMULATION MODE · SEND MAP EDITS TO THE NODES AND RE-PLAN AUTOMATICALLY
             </label>
+            <label class="control-note" style="display:flex;gap:8px;align-items:center;margin-top:10px">
+              <input type="checkbox" id="iotGateToggle" checked>
+              WAIT FOR IOT CLEARANCE · HOLD EVERY HOP UNTIL THE GATEWAY ANSWERS
+            </label>
+            <div class="gateway-card" id="gateSummary">Gate idle · connect MQTT to hold every hop for a Gateway clearance.</div>
+            <button class="utility-button" id="resumeExecutionButton" disabled>OPERATOR OVERRIDE · RESUME ONE HOP</button>
             <div class="control-divider"></div>
             <div class="field-label">MAP CALIBRATION / METRIC EXPORT</div>
             <div class="calibration-grid">
