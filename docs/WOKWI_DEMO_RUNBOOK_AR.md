@@ -270,4 +270,3 @@ python3 -m http.server 4173
 - [ ] تمت تعبئة أسماء الفريق والمساهمات الحقيقية.
 - [ ] أُضيف فيديو العرض وملف PDF وروابط Wokwi إلى مجلد Google Drive المطلوب.
 - [ ] الوصول إلى مجلد Google Drive مضبوط على Anyone with the link - Viewer حسب تعليمات المقرر.
-
