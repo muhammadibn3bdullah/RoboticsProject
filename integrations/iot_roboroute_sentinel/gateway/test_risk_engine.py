@@ -3,9 +3,12 @@ import unittest
 
 from risk_engine import (
     attach_source_request,
+    build_clearance,
     build_outputs,
+    clearance_reason,
     evaluate_zone_a,
     evaluate_zone_b,
+    validate_clearance_request,
     validate_telemetry,
 )
 
@@ -137,3 +140,75 @@ class RoboRouteRiskEngineTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+
+class ClearanceTests(unittest.TestCase):
+    """The hop authorisation an executing robot waits for."""
+
+    def _decision(self, zones, mode="AUTO", seq=5):
+        return build_outputs(seq, mode, zones)[1]
+
+    def test_clear_readings_grant_a_clear_hop(self):
+        zones = [evaluate_zone_a({"distance_cm": 300, "presence": False, "emergency": False}),
+                 evaluate_zone_b({"grip_pct": 90, "landing_unsafe": False})]
+        answer = build_clearance("gate-1-a", self._decision(zones), "AUTO", 5, "gw-1", zones, 1)
+        self.assertEqual(answer["schema"], "roboroute.clearance.v1")
+        self.assertEqual(answer["grant"], "CLEAR")
+        self.assertEqual(answer["reason"], "ROUTE_CLEAR")
+        self.assertEqual(answer["speed_scale"], 1.0)
+        self.assertEqual(answer["req_id"], "gate-1-a")
+        self.assertEqual(answer["risk_seq"], 5)
+        self.assertEqual(answer["blocked"], [])
+
+    def test_a_blocked_zone_refuses_the_hop_and_names_it(self):
+        zones = [evaluate_zone_a({"distance_cm": 30, "presence": False, "emergency": False}),
+                 evaluate_zone_b({"grip_pct": 90, "landing_unsafe": False})]
+        answer = build_clearance("gate-2-b", self._decision(zones), "AUTO", 5, "gw-1", zones, 2)
+        self.assertEqual(answer["grant"], "HOLD")
+        self.assertEqual(answer["reason"], "ZONE_BLOCKED")
+        self.assertEqual(answer["speed_scale"], 0.0)
+        self.assertIn("zone_a:OBSTACLE_NEAR", answer["blocked"])
+
+    def test_pause_mode_refuses_every_hop(self):
+        zones = [evaluate_zone_a({"distance_cm": 300, "presence": False, "emergency": False}, mode="PAUSE"),
+                 evaluate_zone_b({"grip_pct": 90, "landing_unsafe": False}, mode="PAUSE")]
+        answer = build_clearance("gate-3-c", self._decision(zones, "PAUSE"), "PAUSE", 5, "gw-1", zones, 3)
+        self.assertEqual(answer["grant"], "HOLD")
+        self.assertEqual(answer["reason"], "OPERATOR_PAUSE")
+
+    def test_a_stale_node_refuses_the_hop(self):
+        zones = [evaluate_zone_a(None), evaluate_zone_b({"grip_pct": 90, "landing_unsafe": False})]
+        answer = build_clearance("gate-4-d", self._decision(zones), "AUTO", 5, "gw-1", zones, 4)
+        self.assertEqual(answer["grant"], "HOLD")
+        self.assertEqual(answer["reason"], "NODE_STALE_OR_MISSING")
+        self.assertIn("zone_a:NODE_STALE_OR_MISSING", answer["blocked"])
+
+    def test_caution_continues_at_the_reduced_speed(self):
+        zones = [evaluate_zone_a({"distance_cm": 300, "presence": False, "emergency": False}),
+                 evaluate_zone_b({"grip_pct": 25, "landing_unsafe": False})]
+        answer = build_clearance("gate-5-e", self._decision(zones), "AUTO", 5, "gw-1", zones, 5)
+        self.assertEqual(answer["grant"], "CLEAR")
+        self.assertEqual(answer["reason"], "CAUTIOUS_MARGIN")
+        self.assertLess(answer["speed_scale"], 1.0)
+
+    def test_a_clearance_request_is_validated_before_it_is_answered(self):
+        good = {"schema": "roboroute.clearance_request.v1", "req_id": "gate-1-abc", "step": 3}
+        self.assertEqual(validate_clearance_request(good), "gate-1-abc")
+        for bad in (
+            {"schema": "other.v1", "req_id": "gate-1-abc", "step": 0},
+            {"schema": "roboroute.clearance_request.v1", "req_id": "", "step": 0},
+            {"schema": "roboroute.clearance_request.v1", "req_id": "bad id", "step": 0},
+            {"schema": "roboroute.clearance_request.v1", "req_id": "x" * 33, "step": 0},
+            {"schema": "roboroute.clearance_request.v1", "req_id": "gate-1-abc", "step": -1},
+            {"schema": "roboroute.clearance_request.v1", "req_id": "gate-1-abc", "step": True},
+            {"schema": "roboroute.clearance_request.v1", "req_id": "gate-1-abc"},
+            "not an object",
+        ):
+            with self.assertRaises(ValueError):
+                validate_clearance_request(bad)
+
+    def test_reason_order_puts_the_operator_first(self):
+        blocked = evaluate_zone_a({"distance_cm": 30, "presence": False, "emergency": False})
+        unknown = evaluate_zone_b(None)
+        self.assertEqual(clearance_reason({"state": "BLOCKED"}, [blocked, unknown], "PAUSE"), "OPERATOR_PAUSE")
+        self.assertEqual(clearance_reason({"state": "BLOCKED"}, [blocked, unknown], "AUTO"), "NODE_STALE_OR_MISSING")
