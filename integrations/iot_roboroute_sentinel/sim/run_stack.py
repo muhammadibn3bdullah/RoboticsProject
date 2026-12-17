@@ -16,8 +16,10 @@ Sensor values are driven on a timeline so the run covers CLEAR, BLOCKED and an
 operator mode change. Everything travels over the MQTT broker; nothing is
 passed between the processes by any other means.
 
-Exit code 0 means the browser-side modules saw a CLEAR zone, a BLOCKED zone and
-the CAUTIOUS mode that the probe requested over the broker.
+Exit code 0 means the browser-side modules saw a CLEAR zone, a BLOCKED zone, the
+CAUTIOUS and PAUSE modes the probe requested over the broker, and an execution gate
+that granted a hop on a CLEAR clearance, held while the Gateway reported BLOCKED or
+PAUSE, and granted again once CLEAR came back.
 """
 import argparse
 import json
@@ -84,7 +86,7 @@ def main():
     parser.add_argument("--prefix", default=f"cs412/roboroute_sentinel/sim_{secrets.token_hex(4)}")
     parser.add_argument("--broker", default="broker.emqx.io")
     parser.add_argument("--url", default="wss://broker.emqx.io:8084/mqtt")
-    parser.add_argument("--seconds", type=float, default=24.0, help="total run length")
+    parser.add_argument("--seconds", type=float, default=32.0, help="total run length")
     parser.add_argument("--no-probe", action="store_true", help="skip the browser-side probe")
     parser.add_argument("--verbose", action="store_true", help="also print every telemetry line")
     args = parser.parse_args()
@@ -123,7 +125,7 @@ def main():
     if not args.no_probe:
         probe = subprocess.Popen(
             [node, str(HERE / "browser_probe.mjs"), "--prefix", args.prefix, "--url", args.url,
-             "--seconds", str(args.seconds), "--command-at", "11"],
+             "--seconds", str(args.seconds)],
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
         processes.append(("browser", probe))
         threading.Thread(target=stream, args=(probe, "browser", lock, args.verbose), daemon=True).start()
@@ -180,7 +182,7 @@ def main():
     print("exit codes:", json.dumps(codes))
     if not args.no_probe:
         if codes.get("browser") == 0:
-            print("RESULT: PASS - browser modules received CLEAR and BLOCKED risk maps over the broker and the Gateway followed the operator command")
+            print("RESULT: PASS - browser modules received CLEAR and BLOCKED risk maps over the broker, the Gateway followed the operator commands, and the execution gate granted, held and re-granted hops on live clearances")
             return 0
         print("RESULT: FAIL - see the [browser] lines above")
         return 1
