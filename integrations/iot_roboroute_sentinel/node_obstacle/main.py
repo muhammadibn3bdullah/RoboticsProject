@@ -1,5 +1,6 @@
 """RoboRoute Sentinel Node A: people / obstacle / emergency beacon."""
 import network
+import os
 import time
 import ujson
 import ubinascii
@@ -13,7 +14,24 @@ MQTT_PORT = 1883
 TOPIC_PREFIX = "z1337"  # Change to your unique team prefix.
 NODE_ID = "zone_a"
 CLIENT_ID = "rrs-zone-a-7f31"
-SESSION_ID = ubinascii.hexlify(unique_id()).decode() + "-" + str(time.ticks_ms())
+
+def _boot_session():
+    """A session id that changes on every boot.
+
+    ticks_ms alone repeats across restarts, because it starts near zero every boot, so
+    a restarted node could present the same session id with its sequence back at 1 and
+    be rejected as a replay until the Gateway restarted too. A random nonce makes each
+    boot distinct; the Gateway also resyncs a node whose sequence jumps backwards, so a
+    port without os.urandom still recovers.
+    """
+    try:
+        nonce = ubinascii.hexlify(os.urandom(3)).decode()
+    except Exception:
+        nonce = "000000"
+    return ubinascii.hexlify(unique_id()).decode() + "-" + str(time.ticks_ms()) + "-" + nonce
+
+
+SESSION_ID = _boot_session()
 
 TRIG = Pin(5, Pin.OUT)
 ECHO = Pin(18, Pin.IN)
