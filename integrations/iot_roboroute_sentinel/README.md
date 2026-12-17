@@ -54,6 +54,8 @@ Gateway); otherwise two teams using the same MQTT client ID can disconnect each 
 | `<prefix>/gateway/decision` | Gateway | Pathfinder browser | global decision, speed scale, counts |
 | `<prefix>/gateway/status` | Gateway | Pathfinder browser | online state and mode |
 | `<prefix>/browser/command` | Browser MQTT client | Gateway | allow-listed mode / threshold changes |
+| `<prefix>/pathfinder/clearance_request` | Pathfinder browser | Gateway | `roboroute.clearance_request.v1`: request id, mission id, hop, pose |
+| `<prefix>/gateway/clearance` | Gateway | Pathfinder browser | `roboroute.clearance.v1`: CLEAR/HOLD, reason, speed scale, risk sequence |
 | `<prefix>/pathfinder/mission` | Pathfinder browser | ground bridge or PX4 bridge | `pathfinder.mission.v1`: ENU metre waypoints |
 
 ## Gateway decision logic
@@ -66,8 +68,16 @@ Gateway); otherwise two teams using the same MQTT client ID can disconnect each 
   an unsafe landing switch blocks the ground cell and the drone landing-height band.
 - Browser modes: AUTO, CAUTIOUS, PAUSE. Distance and grip thresholds are range-checked.
 - Gateway publishes a risk map, a global decision, node actuator commands and status.
+- Gateway answers a clearance request for one hop of an executing route: CLEAR only for a
+  decision that is CLEAR or CAUTION (CAUTION carries the reduced speed scale), HOLD with a
+  reason otherwise. The answer is computed at reply time from the readings that are fresh
+  then, so it can revoke as well as grant.
 
-Each ESP32 sends a `session_id` derived from its hardware identifier and boot-time value. The Gateway resets the per-node sequence counter only when a valid new session appears; within one session, duplicate or older sequence numbers are rejected. This prevents a normal node reboot from being mistaken for a replay forever.
+Each ESP32 sends a `session_id` derived from its hardware identifier, its boot time and a
+random per-boot nonce. The Gateway resets the per-node sequence counter when a new session
+appears, and it also resyncs a node whose sequence jumps backwards after a silence, so a
+node that restarts while the Gateway keeps running is accepted instead of being locked out
+as a replay. A repeated sequence inside one session is still rejected.
 
 The risk zones are demonstration coordinates on the Pathfinder 28 x 18 grid: zone A at
 (12, 5), zone B at (19, 11). Adjust them in `gateway/risk_engine.py` to match a changed map.
@@ -92,7 +102,8 @@ The risk zones are demonstration coordinates on the Pathfinder 28 x 18 grid: zon
 5. Use the Wokwi HC-SR04 distance slider, PIR motion control and emergency button on Node A.
 6. Turn Node B's potentiometer and press LANDING UNSAFE.
 7. Connect Pathfinder to the WebSocket broker with the same topic prefix. View the zones,
-   press APPLY RISK MAP & RE-PLAN, and send JSON commands such as:
+   press APPLY RISK MAP & RE-PLAN, then EXECUTE TRAJECTORY: the robot asks the Gateway for a
+   clearance before each hop and holds where it is while the Gateway answers HOLD. Send JSON commands such as:
    `{"command":"set_mode","value":"CAUTIOUS"}` or
    `{"command":"set_mode","value":"PAUSE"}`.
 
@@ -110,6 +121,10 @@ Record actual behavior in Wokwi and replace the `Actual result` column before su
 | 6 | Stop either node for more than 5 seconds | Node state becomes UNKNOWN; safe BLOCK policy applied | To be recorded in Wokwi |
 | 7 | Browser sends PAUSE then AUTO | Gateway changes modes and publishes updated risk map | To be recorded in Wokwi |
 | 8 | Send malformed/out-of-range command | Gateway rejects command; state remains unchanged | To be recorded in Wokwi |
+| 9 | Start a route, then block Node A while the robot is moving | Robot stops where it is, reason `ZONE_BLOCKED`; it moves again only after a CLEAR clearance | To be recorded in Wokwi |
+| 10 | Send PAUSE mid-route, then AUTO | Robot holds on `OPERATOR_PAUSE`, then continues after the next CLEAR clearance | To be recorded in Wokwi |
+| 11 | Stop the Gateway mid-route | No clearance arrives, so the robot holds (`NO_GATEWAY_ANSWER`, then stale map) | To be recorded in Wokwi |
+| 12 | Restart Node A while the Gateway keeps running | Node A reports a new boot session; the Gateway resyncs and keeps accepting it | To be recorded in Wokwi |
 
 ## Security and remaining risk
 
