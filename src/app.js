@@ -3,6 +3,7 @@ import { pidControlStep, chooseMpcControl, wrapAngle } from './control.js'
 import { simulateSensorScan } from './perception.js'
 import { MqttWebSocketClient } from './integration/mqtt_ws.js'
 import { buildMetricMission, buildRiskNavigationLayers, explainPlanFailure, isGatewayRiskMapFresh, isPublishIntervalElapsed, normalizeRiskMap, hazardHoldAnswered, riskMapIncomplete, terrainLabel, riskMapEchoesRequest, riskMapSignature, simAckMatches, simulatedGripForTerrain, validateOperatorCommand, validateTopicPrefix } from './integration/contracts.js'
+import { createGate, gateAcceptClearance, gateBlockReason, gateConsume, gateIssueRequest, gateOverride, gateTick, normalizeClearance } from './integration/execution_gate.js'
 
 const columns = 28
 const rows = 18
@@ -141,7 +142,12 @@ const state = {
   iotGatewayStatus: null,
   planFailure: null,
   riskMapWatchdog: 0,
-  iotLayerReleased: false
+  iotLayerReleased: false,
+  executionGate: createGate(),
+  gateStatusText: '',
+  gateFrameAt: 0,
+  gateMissionId: '',
+  gateResumeAvailable: false
 }
 
 const ui = {
@@ -229,6 +235,9 @@ const ui = {
   iotRiskZonesList: document.querySelector('#iotRiskZonesList'),
   applyIotRiskMap: document.querySelector('#applyIotRiskMapButton'),
   releaseRiskMap: document.querySelector('#releaseRiskMapButton'),
+  gateToggle: document.querySelector('#iotGateToggle'),
+  gateSummary: document.querySelector('#gateSummary'),
+  resumeExecution: document.querySelector('#resumeExecutionButton'),
   planReason: document.querySelector('#planReason'),
   emptyTitle: document.querySelector('#emptyOverlay strong'),
   emptyDetail: document.querySelector('#emptyOverlay span'),
@@ -290,6 +299,152 @@ function simulationMode() {
 function incompleteRiskMap() {
   if (!state.mqttClient?.connected || state.iotLayerReleased) return false
   return riskMapIncomplete(state.iotRiskZones)
+}
+
+// --- Execution gate ---------------------------------------------------------
+// The risk map decides where a plan may go; the gate decides whether the robot may
+// take its next step. It is armed whenever the IoT layer is live and has not been
+// released, so a route that is already running still answers to the Gateway.
+const GATE_HOLD_LABELS = {
+  GATEWAY_BLOCKED: 'GATEWAY REPORTS A BLOCKED ZONE',
+  GATEWAY_PAUSE: 'GATEWAY IN PAUSE MODE',
+  RISK_MAP_STALE: 'RISK MAP STALE · NO CONFIRMATION',
+  RISK_MAP_INCOMPLETE: 'RISK MAP INCOMPLETE · UNKNOWN ZONE',
+  NO_GATEWAY_MAP: 'NO GATEWAY MAP YET',
+  GATEWAY_OFFLINE: 'GATEWAY OFFLINE',
+  ZONE_BLOCKED: 'CLEARANCE REFUSED · ZONE BLOCKED',
+  NODE_STALE_OR_MISSING: 'CLEARANCE REFUSED · NODE STALE',
+  OPERATOR_PAUSE: 'CLEARANCE REFUSED · GATEWAY PAUSE',
+  GATEWAY_STALE: 'CLEARANCE REFUSED · GATEWAY STALE',
+  WAITING_FOR_GATEWAY: 'WAITING FOR A GATEWAY ANSWER'
+}
+
+function gateHoldLabel(reason) {
+  return GATE_HOLD_LABELS[reason] ?? String(reason || 'GATEWAY HOLD')
+}
+
+function gateEnabled() {
+  return Boolean(ui.gateToggle?.checked) && Boolean(state.mqttClient?.connected) && !state.iotLayerReleased
+}
+
+function currentGateBlockReason() {
+  if (!gateEnabled()) return ''
+  return gateBlockReason({
+    mapFresh: hasFreshGatewayRiskMap(),
+    everReceived: Boolean(state.iotRiskReceivedAt),
+    incomplete: riskMapIncomplete(state.iotRiskZones),
+    mode: effectiveIotMode(),
+    decisionState: String(state.iotDecision?.state ?? ''),
+    gatewayOnline: state.iotGatewayStatus?.online !== false
+  })
+}
+
+function renderGateSummary() {
+  if (!ui.gateSummary) return
+  const gate = state.executionGate
+  if (!gateEnabled()) {
+    ui.gateSummary.textContent = state.mqttClient?.connected
+      ? 'Gate OFF · the risk layer is released or the gate is disabled, so execution does not wait for the Gateway.'
+      : 'Gate idle · connect MQTT to hold every hop for a Gateway clearance.'
+    return
+  }
+  const phaseText = { granted: 'GRANTED', requesting: 'WAITING', held: 'HOLDING', idle: 'IDLE' }[gate.phase] ?? String(gate.phase).toUpperCase()
+  const detail = gate.reason ? ` · ${gateHoldLabel(gate.reason)}` : ''
+  ui.gateSummary.textContent = `Gate ${phaseText}${detail} · grants ${gate.grants} · holds ${gate.holds} · overrides ${gate.overrides}`
+}
+
+function setGateResumeAvailable(available) {
+  if (!ui.resumeExecution || state.gateResumeAvailable === available) return
+  state.gateResumeAvailable = available
+  ui.resumeExecution.disabled = !available
+}
+
+function publishClearanceRequest(timestamp = performance.now()) {
+  const client = state.mqttClient
+  if (!client?.connected || !state.mqttPrefix) return false
+  const pose = state.robotPosition ?? start
+  const payload = gateIssueRequest(state.executionGate, {
+    now: timestamp,
+    missionId: state.gateMissionId,
+    step: state.executionGate.reqSeq + 1,
+    pose,
+    remaining: remainingRouteLength(state.simPath, pose)
+  })
+  try {
+    client.publish(`${state.mqttPrefix}/pathfinder/clearance_request`, JSON.stringify(payload))
+    return true
+  } catch (error) {
+    ui.gatewaySummary.textContent = `Clearance request failed: ${error.message}`
+    return false
+  }
+}
+
+function handleClearance(payload) {
+  let clearance
+  try {
+    clearance = normalizeClearance(payload)
+  } catch (error) {
+    ui.gatewaySummary.textContent = `Rejected Gateway clearance: ${error.message}`
+    return
+  }
+  const result = gateAcceptClearance(state.executionGate, clearance, performance.now())
+  if (!result.accepted) return
+  state.gateStatusText = ''
+  renderGateSummary()
+  if (result.phase === 'granted') {
+    if (state.running) updateStatus(`IOT CLEARANCE GRANTED · ${gateHoldLabel(clearance.reason)} · CONTINUING`, 'success')
+    return
+  }
+  if (state.running) updateStatus(`IOT CLEARANCE REFUSED · ${gateHoldLabel(clearance.reason)}`, 'error')
+  if (clearance.blocked.length) ui.gatewaySummary.textContent = `Clearance HOLD · ${clearance.blocked.join(', ')}`
+}
+
+// One frame of the gate: may the robot move, and if not, why not.
+function gateFrame(timestamp) {
+  const gate = state.executionGate
+  if (!gateEnabled()) {
+    if (gate.phase !== 'idle') {
+      gate.phase = 'idle'
+      gate.leaseUntil = 0
+      state.gateStatusText = ''
+      renderGateSummary()
+    }
+    return { moving: true, speedScale: 1, reason: '' }
+  }
+  const verdict = gateTick(gate, { now: timestamp, blockReason: currentGateBlockReason() })
+  if (verdict.action === 'request') publishClearanceRequest(timestamp)
+  if (!verdict.moving) {
+    const text = verdict.phase === 'requesting'
+      ? 'WAITING FOR IOT CLEARANCE · ROBOT HOLDING'
+      : `IOT HOLD · ${gateHoldLabel(verdict.reason)}`
+    if (text !== state.gateStatusText) {
+      state.gateStatusText = text
+      updateStatus(text, verdict.phase === 'held' ? 'error' : 'active')
+      renderGateSummary()
+    }
+    return { moving: false, speedScale: 0, reason: verdict.reason }
+  }
+  if (state.gateStatusText) {
+    state.gateStatusText = ''
+    renderGateSummary()
+  }
+  return { moving: true, speedScale: verdict.speedScale ?? 1, reason: verdict.reason }
+}
+
+function operatorOverrideHop() {
+  if (!state.running) {
+    updateStatus('OVERRIDE IGNORED · NO TRAJECTORY RUNNING', 'error')
+    return
+  }
+  if (!gateEnabled()) {
+    updateStatus('OVERRIDE IGNORED · EXECUTION IS NOT GATED', 'error')
+    return
+  }
+  gateOverride(state.executionGate, performance.now())
+  state.gateStatusText = ''
+  renderGateSummary()
+  updateStatus('OPERATOR OVERRIDE · ONE HOP WITHOUT A GATEWAY CLEARANCE', 'active')
+  ui.gatewaySummary.textContent = `Operator override #${state.executionGate.overrides}: one hop granted locally. The hop after it needs a fresh Gateway clearance.`
 }
 
 function currentConfig(overrides = {}) {
@@ -1172,8 +1327,18 @@ function simulate() {
       : 'EXECUTION BLOCKED · GATEWAY PAUSE OR STALE RISK MAP', 'error')
     return
   }
+  if (gateEnabled() && !hasFreshGatewayRiskMap()) {
+    updateStatus('EXECUTION BLOCKED · WAIT FOR A FRESH GATEWAY RISK MAP', 'error')
+    return
+  }
   if (!state.result?.found || state.running) return
   state.running = true
+  state.executionGate = createGate()
+  state.gateMissionId = `exec-${Date.now().toString(36)}`
+  state.gateStatusText = ''
+  state.gateFrameAt = 0
+  setGateResumeAvailable(gateEnabled())
+  renderGateSummary()
   state.simPath = activePath().map(point => ({ ...point }))
   state.robotPosition = { ...state.simPath[0], z: state.simPath[0].z ?? 1 }
   state.robotHeading = 0
@@ -1200,6 +1365,11 @@ function completeExecution() {
   state.robotHeading = Math.atan2(last.y - previous.y, last.x - previous.x)
   updateKinematics(state.robotHeading, state.robotHeading, 0, 0)
   state.running = false
+  state.executionGate.phase = 'idle'
+  state.executionGate.leaseUntil = 0
+  state.gateStatusText = ''
+  setGateResumeAvailable(false)
+  renderGateSummary()
   ui.find.disabled = false
   ui.stop.disabled = true
   ui.inject.disabled = true
@@ -1217,6 +1387,16 @@ function maybeAutoScan(timestamp) {
 function animateControlledRobot(timestamp) {
   const path = state.simPath
   if (!state.running || path.length === 0) return
+  // Every hop needs a Gateway clearance. While the gate holds, the robot keeps its pose
+  // and the control clock keeps running, so the next step starts from where it stopped.
+  const gate = gateFrame(timestamp)
+  if (!gate.moving) {
+    state.lastControlTimestamp = timestamp
+    updateKinematics(state.robotHeading, state.robotHeading, 0, 0)
+    draw()
+    state.animationFrame = requestAnimationFrame(animateRobot)
+    return
+  }
   const dt = state.lastControlTimestamp
     ? Math.max(0.005, Math.min(0.05, (timestamp - state.lastControlTimestamp) / 1000))
     : 1 / 60
@@ -1256,7 +1436,7 @@ function animateControlledRobot(timestamp) {
   const deltaY = target.y - current.y
   const horizontalDistance = Math.hypot(deltaX, deltaY)
   const targetHeading = horizontalDistance < 0.08 ? state.robotHeading : Math.atan2(deltaY, deltaX)
-  const maxSpeed = 1.85 * state.speed
+  const maxSpeed = 1.85 * state.speed * (gate.speedScale ?? 1)
   let linearVelocity = 0
   let angularVelocity = 0
 
@@ -1326,6 +1506,7 @@ function animateControlledRobot(timestamp) {
 
   state.robotPosition = nextPosition
   state.robotHeading = nextHeading
+  gateConsume(state.executionGate, Math.hypot(nextPosition.x - current.x, nextPosition.y - current.y, (nextPosition.z ?? 1) - (current.z ?? 1)))
   updateKinematics(nextHeading, targetHeading, linearVelocity, angularVelocity)
   updateInjectAvailability(path)
   maybeAutoScan(timestamp)
@@ -1339,6 +1520,21 @@ function animateRobot(timestamp) {
     animateControlledRobot(timestamp)
     return
   }
+  const gate = gateFrame(timestamp)
+  const frameDelta = state.gateFrameAt ? timestamp - state.gateFrameAt : 0
+  state.gateFrameAt = timestamp
+  if (!gate.moving) {
+    // Open-loop motion is a function of elapsed time, so a hold shifts the start of the
+    // clock forward by the time spent waiting; the robot resumes exactly where it stopped.
+    if (frameDelta > 0) state.animationStarted += frameDelta
+    updateKinematics(state.robotHeading, state.robotHeading, 0, 0)
+    draw()
+    state.animationFrame = requestAnimationFrame(animateRobot)
+    return
+  }
+  // A CAUTION clearance comes with a reduced speed scale, so the IoT answer changes how
+  // fast the robot moves, not only whether it moves.
+  if (frameDelta > 0 && gate.speedScale < 1) state.animationStarted += frameDelta * (1 - gate.speedScale)
   if (!state.animationStarted) state.animationStarted = timestamp
   const path = state.simPath
   const speed = state.speed / 360
@@ -1365,10 +1561,14 @@ function animateRobot(timestamp) {
   const targetHeading = Math.atan2(next.y - current.y, next.x - current.x)
   const previousHeading = state.robotHeading
   state.robotHeading = previousHeading + normalizeAngle(targetHeading - previousHeading) * Math.min(1, fraction + 0.12)
+  const previousPosition = state.robotPosition
   state.robotPosition = {
     x: current.x + (next.x - current.x) * fraction,
     y: current.y + (next.y - current.y) * fraction,
     z: (current.z ?? 1) + ((next.z ?? 1) - (current.z ?? 1)) * fraction
+  }
+  if (previousPosition) {
+    gateConsume(state.executionGate, Math.hypot(state.robotPosition.x - previousPosition.x, state.robotPosition.y - previousPosition.y))
   }
   updateKinematics(state.robotHeading, targetHeading)
   updateInjectAvailability(path)
@@ -1380,6 +1580,11 @@ function animateRobot(timestamp) {
 function stopAnimation() {
   cancelAnimationFrame(state.animationFrame)
   state.running = false
+  state.executionGate.phase = 'idle'
+  state.executionGate.leaseUntil = 0
+  state.gateStatusText = ''
+  setGateResumeAvailable(false)
+  renderGateSummary()
   ui.find.disabled = false
   ui.stop.disabled = true
   ui.inject.disabled = true
@@ -1714,6 +1919,8 @@ function setMqttState(kind, message) {
     ui.sendMission.disabled = true
   }
   if (message) ui.gatewaySummary.textContent = message
+  renderGateSummary()
+  if (kind !== 'connected') setGateResumeAvailable(false)
 }
 
 function renderIoTRiskZones() {
@@ -1837,7 +2044,18 @@ function handleMqttMessage(topic, rawPayload) {
         // Automatic re-planning is part of the simulation opt-in. With the toggle off the
         // published behavior is kept exactly: stop, clear the plan, wait for the operator
         // to press APPLY RISK MAP & RE-PLAN.
-        if (state.running && effectiveIotMode() !== 'PAUSE' && simulationMode()) {
+        if (state.running && gateEnabled()) {
+          // While a route is running the execution gate owns motion: a hazard holds the
+          // robot where it is and keeps the route, so a CLEAR can release it without a
+          // re-plan. Simulation mode still rebuilds the route around the new zones.
+          if (effectiveIotMode() !== 'PAUSE' && simulationMode()) {
+            state.replanCount += 1
+            ui.replanCount.textContent = `RE-PLANS ${state.replanCount}`
+            replanFromRobot(performance.now(), 'IOT RISK MAP CHANGED · ROUTE RE-PLANNED AUTOMATICALLY')
+          } else {
+            updateStatus('IOT RISK MAP CHANGED · ROBOT HOLDING FOR A CLEARANCE', 'active')
+          }
+        } else if (state.running && effectiveIotMode() !== 'PAUSE' && simulationMode()) {
           // A live map change while driving is a hazard report from the IoT layer:
           // re-plan from the robot's current pose instead of stopping and waiting
           // for a button press.
@@ -1858,6 +2076,8 @@ function handleMqttMessage(topic, rawPayload) {
   } else if (topic === `${prefix}/gateway/decision`) {
     state.iotDecision = payload
     ui.gatewaySummary.textContent = `Gateway decision: ${payload.state ?? 'UNKNOWN'} · mode ${payload.mode ?? 'AUTO'} · speed ${Number(payload.recommended_speed_scale ?? 0).toFixed(2)}x · ${payload.summary ?? ''}`
+  } else if (topic === `${prefix}/gateway/clearance`) {
+    handleClearance(payload)
   } else if (topic.endsWith('/ack')) {
     if (simAckMatches(state.pendingHazard, payload)) {
       state.pendingHazard.acked = payload.accepted === true
@@ -1895,9 +2115,10 @@ async function connectMqtt() {
     client.subscribe(`${prefix}/gateway/risk_map`)
     client.subscribe(`${prefix}/gateway/decision`)
     client.subscribe(`${prefix}/gateway/status`)
+    client.subscribe(`${prefix}/gateway/clearance`)
     client.subscribe(`${prefix}/nodes/zone_a/ack`)
     client.subscribe(`${prefix}/nodes/zone_b/ack`)
-    ui.gatewaySummary.textContent = `Connected · subscribed to ${prefix}/gateway/{risk_map,decision,status}`
+    ui.gatewaySummary.textContent = `Connected · subscribed to ${prefix}/gateway/{risk_map,decision,status,clearance}`
     // A prefix mismatch is the quiet failure mode: MQTT is up, nothing ever arrives, and the
     // page looks healthy. Say so instead of waiting for the operator to guess.
     clearTimeout(state.riskMapWatchdog)
@@ -2030,6 +2251,10 @@ function releaseGatewayRiskLayer(reason) {
   state.iotRiskSignature = ''
   state.pendingHazard = null
   state.awaitingGatewayHazard = false
+  state.executionGate.phase = 'idle'
+  state.executionGate.leaseUntil = 0
+  state.gateStatusText = ''
+  renderGateSummary()
   renderIoTRiskZones()
   ui.sendMission.disabled = true
   if (!hadLayer) return false
@@ -2072,6 +2297,14 @@ ui.mqttConnect.addEventListener('click', connectMqtt)
 ui.mqttDisconnect.addEventListener('click', disconnectMqtt)
 ui.sendMission.addEventListener('click', publishMetricMission)
 ui.sendCommand.addEventListener('click', sendGatewayCommand)
+ui.gateToggle.addEventListener('change', () => {
+  state.gateStatusText = ''
+  renderGateSummary()
+  updateStatus(ui.gateToggle.checked
+    ? 'EXECUTION GATE ARMED · EVERY HOP NEEDS AN IOT CLEARANCE'
+    : 'EXECUTION GATE OFF · THE ROBOT MOVES WITHOUT AN IOT CLEARANCE', ui.gateToggle.checked ? 'active' : 'idle')
+})
+ui.resumeExecution.addEventListener('click', operatorOverrideHop)
 ui.applyIotRiskMap.addEventListener('click', () => {
   if (!state.iotRiskZones.length) return
   search()
@@ -2130,6 +2363,7 @@ window.addEventListener('keydown', event => {
 })
 
 resizeCanvas()
+renderGateSummary()
 setWorldView(scene3d ? '3d' : 'grid')
 updateStatus(scene3d ? '3D WORLD MODEL READY' : '2D WORLD MODEL READY · 3D VIEW UNAVAILABLE')
 updateKinematics(0, 0)
