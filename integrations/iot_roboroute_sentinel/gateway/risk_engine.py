@@ -180,3 +180,89 @@ def build_outputs(seq, mode, zones):
         "summary": "Hold or re-plan around restricted zones" if blocked else "Use a cautious route and reduced speed" if caution else "Route is clear",
     }
     return risk_map, decision
+
+
+# --- Execution clearance -----------------------------------------------------------
+# A risk map decides where a plan may go. A clearance decides whether an executing
+# robot may take its next hop, and it is issued only for the hop it answers. The
+# browser asks for one; the Gateway answers from its own current evaluation, so the
+# answer reflects readings taken at reply time rather than the last published map.
+CLEARANCE_SCHEMA = "roboroute.clearance.v1"
+CLEARANCE_REQUEST_SCHEMA = "roboroute.clearance_request.v1"
+CLEARANCE_LEASE_MS = 4000
+CLEARANCE_MAX_REQ_ID = 32
+CLEARANCE_MAX_STEP = 100000
+
+
+def _is_clearance_token(value):
+    if not isinstance(value, str) or not value or len(value) > CLEARANCE_MAX_REQ_ID:
+        return False
+    for char in value:
+        if not _is_token_char(char):
+            return False
+    return True
+
+
+def validate_clearance_request(payload):
+    """Validate a browser clearance request and return its request id.
+
+    MicroPython has no dict.get default for nested objects, so every field is read
+    defensively. The identifier is the correlation key the browser matches on, so a
+    request without a valid one is refused instead of answered.
+    """
+    if not isinstance(payload, dict):
+        raise ValueError("clearance request must be an object")
+    if payload.get("schema") != CLEARANCE_REQUEST_SCHEMA:
+        raise ValueError("unsupported clearance request schema")
+    req_id = payload.get("req_id")
+    if not _is_clearance_token(req_id):
+        raise ValueError("invalid clearance request id")
+    step = payload.get("step")
+    if not isinstance(step, int) or isinstance(step, bool) or step < 0 or step > CLEARANCE_MAX_STEP:
+        raise ValueError("invalid clearance step")
+    return req_id
+
+
+def clearance_reason(decision, zones, mode="AUTO"):
+    """One machine-readable reason an operator can act on, most severe first."""
+    if mode == "PAUSE":
+        return "OPERATOR_PAUSE"
+    for zone in zones:
+        if zone["state"] == "UNKNOWN":
+            return "NODE_STALE_OR_MISSING"
+    for zone in zones:
+        if zone["state"] == "BLOCKED":
+            return "ZONE_BLOCKED"
+    if decision["state"] == "CAUTION":
+        return "CAUTIOUS_MARGIN"
+    return "ROUTE_CLEAR"
+
+
+def build_clearance(req_id, decision, mode, risk_seq, session_id, zones, seq,
+                    lease_ms=CLEARANCE_LEASE_MS):
+    """Answer one clearance request from the Gateway's current decision.
+
+    CLEAR is granted only for a decision that is CLEAR or CAUTION. CAUTION keeps the
+    reduced speed scale, so the answer changes how fast the robot continues and not
+    just whether it may. Everything else is HOLD: the browser never treats a missing
+    or unreadable answer as permission to move.
+    """
+    grant = "CLEAR" if decision["state"] in ("CLEAR", "CAUTION") else "HOLD"
+    blocked = []
+    for zone in zones:
+        if zone["state"] in ("BLOCKED", "UNKNOWN"):
+            blocked.append(zone["id"] + ":" + zone["reason"])
+    return {
+        "schema": CLEARANCE_SCHEMA,
+        "req_id": req_id,
+        "grant": grant,
+        "state": decision["state"],
+        "mode": mode,
+        "reason": clearance_reason(decision, zones, mode),
+        "speed_scale": decision["recommended_speed_scale"],
+        "risk_seq": int(risk_seq),
+        "session_id": session_id,
+        "lease_ms": int(lease_ms),
+        "seq": int(seq),
+        "blocked": blocked[:4],
+    }
