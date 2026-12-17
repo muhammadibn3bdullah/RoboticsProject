@@ -17,9 +17,11 @@ npm run sim:iot
 python3 integrations/iot_roboroute_sentinel/sim/run_stack.py --prefix cs412/roboroute_sentinel/myteam --seconds 30
 ```
 
-The run lasts about 25 seconds. It ends with `RESULT: PASS` when the browser-side
-modules received a CLEAR risk map, a BLOCKED risk map, and the CAUTIOUS mode that
-the browser published as an operator command.
+The run lasts about 30 seconds. It ends with `RESULT: PASS` when the browser-side
+modules received a CLEAR risk map, a BLOCKED risk map, the CAUTIOUS and PAUSE modes
+the browser published as operator commands, and the execution gate granted a hop,
+held while the Gateway reported BLOCKED or PAUSE, and granted again once CLEAR
+came back. The probe prints the gate timeline, one line per transition.
 
 ## What is real and what is emulated
 
@@ -42,7 +44,7 @@ modified.
 | `mp_shim.py` | The MicroPython surface the firmware uses: `machine`, `network`, `time.ticks_*`, `ujson`, `ubinascii`, and the MicroPython socket API that `umqtt.simple` expects |
 | `mp_run.py` | Runs one project folder with the shim installed |
 | `run_stack.py` | Starts both nodes and the Gateway, drives the sensor timeline, and starts the browser probe |
-| `browser_probe.mjs` | Connects with the real browser modules, applies each risk map, and publishes one allow-listed operator command |
+| `browser_probe.mjs` | Connects with the real browser modules, applies each risk map, drives the real execution gate against live clearances, and publishes allow-listed operator commands |
 
 ## Sensor timeline
 
@@ -54,6 +56,11 @@ modified.
 | 11 s | browser publishes `set_mode CAUTIOUS` | mode CAUTIOUS in the next risk map |
 | 13 s | back to safe values | both zones CAUTION/PENALTY under CAUTIOUS |
 | 17 s | grip 25 % | zone B CAUTION (low traction) |
+| 19 s | browser publishes `set_mode PAUSE` | every clearance answered HOLD / `OPERATOR_PAUSE` |
+| 22 s | browser publishes `set_mode AUTO` | clearances answered CLEAR again |
+
+The probe asks for a clearance every time its gate needs a hop, so the timeline above
+also shows the gate granting, holding and re-granting on the live stack.
 
 The first map of every run is UNKNOWN/BLOCK, because the Gateway starts before
 the nodes have reported; that is the fail-closed behaviour, not a fault.
