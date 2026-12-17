@@ -5,7 +5,7 @@ import ujson
 import ubinascii
 from simple import MQTTClient
 from machine import Pin, unique_id
-from risk_engine import validate_telemetry, evaluate_zone_a, evaluate_zone_b, build_outputs, attach_source_request
+from risk_engine import validate_telemetry, evaluate_zone_a, evaluate_zone_b, build_outputs, attach_source_request, build_clearance, validate_clearance_request
 
 WIFI_SSID = "Wokwi-GUEST"
 WIFI_PASSWORD = ""
@@ -16,6 +16,11 @@ CLIENT_ID = "rrs-gateway-7f31"
 STALE_AFTER_MS = 5000
 PUBLISH_INTERVAL_MS = 1000
 MAX_COMMAND_BYTES = 256
+MAX_CLEARANCE_BYTES = 320
+CLEARANCE_REQUEST_SUFFIX = "/pathfinder/clearance_request"
+CLEARANCE_SUFFIX = "/gateway/clearance"
+CLEARANCE_MIN_INTERVAL_MS = 250
+CLEARANCE_REPEAT_MS = 2000
 SESSION_ID = ubinascii.hexlify(unique_id()).decode() + "-" + str(time.ticks_ms())
 
 CLEAR_LED = Pin(25, Pin.OUT)
@@ -33,6 +38,10 @@ last_seen = {"zone_a": None, "zone_b": None}
 last_node_seq = {"zone_a": 0, "zone_b": 0}
 last_node_session = {"zone_a": "", "zone_b": ""}
 last_command_state = {"zone_a": None, "zone_b": None}
+last_clearance_req = None
+last_clearance_answer = None
+last_clearance_at = 0
+clearance_seq = 0
 
 
 def connect_wifi():
@@ -58,6 +67,9 @@ def connect_wifi():
             print("Wi-Fi not up yet; retrying")
             time.sleep_ms(500)
     print("Gateway Wi-Fi connected", wlan.ifconfig())
+
+
+_client = None
 
 
 def on_message(topic, message):
@@ -92,6 +104,10 @@ def on_message(topic, message):
             print("Rejected malformed browser command", exc)
         return
 
+    if topic_text == TOPIC_PREFIX + CLEARANCE_REQUEST_SUFFIX:
+        handle_clearance(message)
+        return
+
     for node_id in ("zone_a", "zone_b"):
         expected_topic = TOPIC_PREFIX + "/nodes/" + node_id + "/telemetry"
         if topic_text != expected_topic:
@@ -104,8 +120,17 @@ def on_message(topic, message):
                 last_node_session[node_id] = payload["session_id"]
                 last_node_seq[node_id] = 0
             if payload["seq"] <= last_node_seq[node_id]:
-                print("Rejected replay/out-of-order sequence", node_id)
-                return
+                # The same sequence twice is a replay. A lower one is a reboot whose session
+                # id happened to repeat: MicroPython ticks restart near zero, so a restarted
+                # node can present the same id and start again at seq 1. Resync it instead of
+                # locking that node out for the life of this Gateway.
+                silent_ms = 0 if last_seen[node_id] is None else time.ticks_diff(time.ticks_ms(), last_seen[node_id])
+                if payload["seq"] < last_node_seq[node_id] and (payload["seq"] <= 3 or silent_ms > STALE_AFTER_MS):
+                    print("Resynced node sequence after reboot", node_id)
+                    last_node_seq[node_id] = 0
+                else:
+                    print("Rejected replay/out-of-order sequence", node_id)
+                    return
             last_node_seq[node_id] = payload["seq"]
             latest[node_id] = payload
             last_seen[node_id] = time.ticks_ms()
@@ -131,8 +156,60 @@ def publish_node_command(client, node_id, state):
     last_command_state[node_id] = state
 
 
+def evaluate_readings(now):
+    """Both zones from the readings that are fresh right now.
+
+    The publish loop and the clearance handler share this, so an answer to a clearance
+    request is built from the same rules and the same staleness window as the map.
+    """
+    read_a = fresh_reading("zone_a", now)
+    read_b = fresh_reading("zone_b", now)
+    return [
+        attach_source_request(evaluate_zone_a(read_a, mode, distance_threshold_cm), read_a),
+        attach_source_request(evaluate_zone_b(read_b, mode, grip_threshold_pct), read_b),
+    ]
+
+
+def handle_clearance(message):
+    """Answer one hop-authorisation request from the executing robot.
+
+    The answer is computed at reply time from current readings, so it can revoke as
+    well as grant. A repeated request id inside the repeat window gets the cached
+    answer again: that is a lost packet, not a new hop.
+    """
+    global last_clearance_req, last_clearance_answer, last_clearance_at, clearance_seq
+    if len(message) > MAX_CLEARANCE_BYTES:
+        print("Rejected oversized clearance request")
+        return
+    now = time.ticks_ms()
+    try:
+        req_id = validate_clearance_request(ujson.loads(message))
+    except Exception as exc:
+        print("Rejected clearance request:", exc)
+        return
+    topic = (TOPIC_PREFIX + CLEARANCE_SUFFIX).encode()
+    if req_id == last_clearance_req and last_clearance_answer is not None \
+            and time.ticks_diff(now, last_clearance_at) < CLEARANCE_REPEAT_MS:
+        if _client is not None:
+            _client.publish(topic, ujson.dumps(last_clearance_answer).encode())
+        return
+    if last_clearance_at and time.ticks_diff(now, last_clearance_at) < CLEARANCE_MIN_INTERVAL_MS:
+        print("Rejected clearance request: rate limit")
+        return
+    zones = evaluate_readings(now)
+    _, decision = build_outputs(seq, mode, zones)
+    clearance_seq += 1
+    answer = build_clearance(req_id, decision, mode, seq, SESSION_ID, zones, clearance_seq)
+    if _client is not None:
+        _client.publish(topic, ujson.dumps(answer).encode())
+    last_clearance_req = req_id
+    last_clearance_answer = answer
+    last_clearance_at = now
+    print("CLEARANCE", answer["grant"], answer["reason"], req_id)
+
+
 def main():
-    global seq, last_publish
+    global seq, last_publish, _client
     connect_wifi()
     client = None
     while client is None:
@@ -142,22 +219,19 @@ def main():
             client.connect()
             client.subscribe((TOPIC_PREFIX + "/nodes/+/telemetry").encode())
             client.subscribe((TOPIC_PREFIX + "/browser/command").encode())
+            client.subscribe((TOPIC_PREFIX + CLEARANCE_REQUEST_SUFFIX).encode())
         except Exception as exc:
             print("MQTT connect failed:", exc, "- retrying in 3s")
             client = None
             time.sleep(3)
+    _client = client
     print("RoboRoute Gateway online. Prefix:", TOPIC_PREFIX)
     while True:
         try:
             client.check_msg()
             now = time.ticks_ms()
             if time.ticks_diff(now, last_publish) >= PUBLISH_INTERVAL_MS:
-                read_a = fresh_reading("zone_a", now)
-                read_b = fresh_reading("zone_b", now)
-                zones = [
-                    attach_source_request(evaluate_zone_a(read_a, mode, distance_threshold_cm), read_a),
-                    attach_source_request(evaluate_zone_b(read_b, mode, grip_threshold_pct), read_b),
-                ]
+                zones = evaluate_readings(now)
                 seq += 1
                 risk_map, decision = build_outputs(seq, mode, zones)
                 risk_map["session_id"] = SESSION_ID
@@ -189,6 +263,7 @@ def main():
                 client.set_callback(on_message)
                 client.subscribe((TOPIC_PREFIX + "/nodes/+/telemetry").encode())
                 client.subscribe((TOPIC_PREFIX + "/browser/command").encode())
+                client.subscribe((TOPIC_PREFIX + CLEARANCE_REQUEST_SUFFIX).encode())
             except Exception as reconnect_error:
                 print("Gateway MQTT reconnect failed:", reconnect_error)
                 time.sleep(3)
