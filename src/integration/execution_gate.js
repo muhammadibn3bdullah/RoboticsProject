@@ -229,4 +229,4 @@ export function gateTick(gate, { now = 0, blockReason = '' } = {}) {
   // No grant covers this step, so ask for one. Silence is not consent: the request
   // times out into a hold and is repeated, never into motion.
   return { phase: 'requesting', moving: false, action: 'request', reason: 'WAITING_FOR_GATEWAY' }
-      }
+}
